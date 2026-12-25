@@ -28,7 +28,21 @@
 
 #include "sslparameters.h"
 
+#include <QSslCertificate>
+#include <QSslKey>
+
+#include "base/utils/sslkey.h"
+
+BitTorrent::SSLParameters BitTorrent::SSLParameters::fromPem(const QByteArray &certificate, const QByteArray &privateKey, const QByteArray &dhParams)
+{
+    return {
+        .certificate = certificate.isEmpty() ? QByteArray() : QSslCertificate(certificate).toPem(),
+        .privateKey = privateKey.isEmpty() ? QByteArray() : Utils::SSLKey::load(privateKey).toPem(),
+        .dhParams = dhParams
+    };
+}
+
 bool BitTorrent::SSLParameters::isValid() const
 {
-    return (!certificate.isNull() && !privateKey.isNull() && !dhParams.isEmpty());
+    return (!certificate.isEmpty() && !privateKey.isEmpty() && !dhParams.isEmpty());
 }

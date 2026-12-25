@@ -29,16 +29,18 @@
 #pragma once
 
 #include <QByteArray>
-#include <QSslCertificate>
-#include <QSslKey>
 
 namespace BitTorrent
 {
     struct SSLParameters
     {
-        QSslCertificate certificate {{}};
-        QSslKey privateKey;
+        // PEM. `QSslCertificate` and `QSslKey` aren't used here since even an empty one makes Qt load all system certificates
+        QByteArray certificate;
+        QByteArray privateKey;
         QByteArray dhParams;
+
+        // Drops the certificate and the key that cannot be parsed
+        static SSLParameters fromPem(const QByteArray &certificate, const QByteArray &privateKey, const QByteArray &dhParams);
 
         bool isValid() const;
 
