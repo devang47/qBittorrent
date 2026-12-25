@@ -39,7 +39,6 @@
 #include <QTreeView>
 
 #include "base/global.h"
-#include "base/preferences.h"
 #include "base/types.h"
 #include "transferlistmodel.h"
 #include "uistyle.h"
@@ -128,7 +127,8 @@ QSize TransferListDelegate::sizeHint(const QStyleOptionViewItem &option, const Q
         break;
     }
 
-    return {(width + (2 * CELL_PADDING)), height};
+    // Text is elided when it is wider than its rounded width
+    return {(width + 1 + (2 * CELL_PADDING)), height};
 }
 
 void TransferListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
@@ -149,8 +149,7 @@ void TransferListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     case TransferListModel::TR_PROGRESS:
         {
             const int progress = static_cast<int>(index.data(TransferListModel::UnderlyingDataRole).toReal());
-            const QColor color = Preferences::instance()->getProgressBarFollowsTextColor()
-                    ? option.palette.color(QPalette::Text) : index.data(Qt::ForegroundRole).value<QColor>();
+            const auto color = index.data(Qt::ForegroundRole).value<QColor>();
 
             cellOption.rect.adjust(-ProgressBarPainter::MARGIN, 0, ProgressBarPainter::MARGIN, 0);
             cellOption.font = valueFont(option.font);

@@ -55,7 +55,7 @@
          <widget class="QFrame" name="torrentoptionsFrame">
           <layout class="QVBoxLayout" name="mainlayout_addui">
            <property name="spacing">
-            <number>22</number>
+            <number>12</number>
            </property>
            <property name="leftMargin">
             <number>0</number>

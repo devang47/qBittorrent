@@ -30,6 +30,7 @@
 #include <algorithm>
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QHelpEvent>
 #include <QIcon>
 #include <QPainter>
@@ -96,6 +97,9 @@ FilterItemDelegate::FilterItemDelegate(QAbstractItemView *view, const bool isMai
     // Not every style enables it
     view->viewport()->setAttribute(Qt::WA_Hover);
 
+    // Qt uses different default fonts for lists and trees
+    view->setFont(QApplication::font());
+
     // Tree views fill the indentation area of the selected row by themselves
     QPalette palette;
     palette.setColor(QPalette::Highlight, Qt::transparent);
@@ -161,7 +165,8 @@ void FilterItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
             , option.fontMetrics.elidedText(layout.name, Qt::ElideRight, layout.nameRect.width()));
     painter->setFont(layout.countFont);
     painter->setPen(secondaryColor);
-    painter->drawText(layout.countRect, (alignment | Qt::AlignHCenter), layout.count);
+    if (layout.nameRect.width() > 0)
+        painter->drawText(layout.countRect, (alignment | Qt::AlignHCenter), layout.count);
 
     painter->restore();
 }

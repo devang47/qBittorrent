@@ -106,6 +106,9 @@ namespace
             QHeaderView::paintEvent(event);
 
             QPainter painter {viewport()};
+            // Area next to the last column
+            if (const int end = length() - offset(); (end < viewport()->width()) && !isRightToLeft())
+                painter.fillRect(end, 0, (viewport()->width() - end), viewport()->height(), palette().base());
             painter.fillRect(0, (viewport()->height() - 1), viewport()->width(), 1, UIStyle::separator(palette()));
         }
 

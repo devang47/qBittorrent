@@ -35,6 +35,7 @@
 #include <QTreeView>
 
 #include "base/bittorrent/infohash.h"
+#include "base/settingvalue.h"
 #include "guiapplicationcomponent.h"
 #include "transferlistmodel.h"
 
@@ -147,5 +148,6 @@ private:
     TransferListModel *m_listModel = nullptr;
     TransferListSortModel *m_sortFilterModel = nullptr;
     // New profile only: name column takes all the free space until the user changes the columns
-    bool m_fitNameColumn = false;
+    // Name column takes the free space until the user changes the columns
+    SettingValue<bool> m_fitNameColumn {u"GUI/Qt6/TransferList/FitNameColumn"_s};
 };

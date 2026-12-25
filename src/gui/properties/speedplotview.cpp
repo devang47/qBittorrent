@@ -336,6 +336,8 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         legendPos.rx() += itemWidth + LEGEND_ITEM_SPACING;
     }
     rect.setTop(legendPos.y() + fontMetrics.height() + 10);
+    if (rect.height() < (4 * fontMetrics.height()))
+        return;  // no space left for the scale
 
     // draw grid lines and Y axis speed labels
     painter.setRenderHint(QPainter::Antialiasing, false);
@@ -360,7 +362,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     painter.setClipRect(rect.adjusted(0, -1, 0, 1));
 
     const DataCircularBuffer &queue = currentData();
-    if (queue.empty() || (rect.height() <= 0))
+    if (queue.empty())
         return;
 
     // last point will be drawn at x=0, so we don't need it in the calculation of xTickSize

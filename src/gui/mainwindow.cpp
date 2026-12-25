@@ -63,6 +63,7 @@
 #include "base/logger.h"
 #include "base/path.h"
 #include "base/preferences.h"
+#include "base/torrentfilter.h"
 #include "base/utils/misc.h"
 #include "base/version.h"
 #include "aboutdialog.h"
@@ -101,6 +102,7 @@ namespace
 #define SETTINGS_KEY(name) u"GUI/" name
 
     const std::chrono::seconds PREVENT_SUSPEND_INTERVAL {60};
+    const int MIN_SIDEBAR_WIDTH = 120;
 
 #ifdef Q_OS_MACOS
     const int TITLE_BAR_HEIGHT = 52;
@@ -310,7 +312,9 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     // Torrent filter
     m_columnFilterEdit = new LineEdit;
     m_columnFilterEdit->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_columnFilterEdit->setFixedSize(200, 28);
+    m_columnFilterEdit->setFixedHeight(28);
+    m_columnFilterEdit->setMinimumWidth(120);
+    m_columnFilterEdit->setMaximumWidth(200);
     connect(m_columnFilterEdit, &QWidget::customContextMenuRequested, this, &MainWindow::showFilterContextMenu);
     connect(m_columnFilterEdit, &LineEdit::textUpdated, this, &MainWindow::applyTransferListFilter);
 
@@ -508,7 +512,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     }
     else
     {
-        m_transferListWidget->applyStatusFilter(pref->getTransSelFilter());
+        m_transferListWidget->applyStatusFilter(TorrentFilter::All);
         m_transferListWidget->applyCategoryFilter(QString());
         m_transferListWidget->applyTagFilter(std::nullopt);
         m_transferListWidget->applyTrackerFilter({});
@@ -1120,6 +1124,8 @@ void MainWindow::updateTitleBar()
     m_titleBarBackground->resize(m_ui->toolBar->size());
     m_titleBarBackground->setSidebar(sidebar);
     m_titleBarInset->setFixedWidth(std::max((sidebar ? sidebar->width() : 0), (isFullScreen() ? 0 : WINDOW_BUTTONS_WIDTH)));
+    // Fit the title to the new width, once the layout is updated
+    QMetaObject::invokeMethod(this, &MainWindow::refreshWindowTitle, Qt::QueuedConnection);
 }
 #endif
 
@@ -1184,7 +1190,9 @@ void MainWindow::showFiltersSidebar(const bool show)
         m_transferListFiltersWidget->installEventFilter(this);
 #endif
         m_splitter->insertWidget(0, m_transferListFiltersWidget);
-        m_splitter->setCollapsible(0, true);
+        // The splitter handle is at the window edge when the sidebar is collapsed, so it couldn't be dragged back
+        m_splitter->setCollapsible(0, false);
+        m_transferListFiltersWidget->setMinimumWidth(MIN_SIDEBAR_WIDTH);
         // From https://doc.qt.io/qt-5/qsplitter.html#setSizes:
         // Instead, any additional/missing space is distributed amongst the widgets
         // according to the relative weight of the sizes.

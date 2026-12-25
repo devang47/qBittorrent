@@ -41,6 +41,7 @@
 #include <QRegularExpression>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTextDocument>
 
 #include "base/bittorrent/infohash.h"
 #include "base/bittorrent/session.h"
@@ -359,7 +360,7 @@ void PropertiesWidget::updateSavePath(BitTorrent::Torrent *const torrent)
     const QString savePath = m_torrent->savePath().toString();
     m_ui->labelSavePathVal->setText(savePath);
     // Only this shows a folder name that is wider than the pane and has no place to wrap at
-    m_ui->labelSavePathVal->setToolTip(savePath);
+    m_ui->labelSavePathVal->setToolTip(Qt::convertFromPlainText(savePath));
 }
 
 void PropertiesWidget::showContentFilterContextMenu()
@@ -400,6 +401,7 @@ void PropertiesWidget::loadTorrentInfos(BitTorrent::Torrent *const torrent)
     // Info hashes
     m_ui->labelInfohash1Val->setText(m_torrent->infoHash().v1().isValid() ? m_torrent->infoHash().v1().toString() : tr("N/A"));
     m_ui->labelInfohash2Val->setText(m_torrent->infoHash().v2().isValid() ? m_torrent->infoHash().v2().toString() : tr("N/A"));
+    m_ui->labelInfohash2Val->setToolTip(m_ui->labelInfohash2Val->text());
     if (m_torrent->hasMetadata())
     {
         // Creation date
@@ -409,15 +411,20 @@ void PropertiesWidget::loadTorrentInfos(BitTorrent::Torrent *const torrent)
 
         // Comment
         const QString comment = m_torrent->comment();
+        // Tooltips show the values that are wider than the pane and have no place to wrap at
+        m_ui->labelCommentVal->setToolTip(Qt::convertFromPlainText(comment));
         m_ui->labelCommentVal->setText(comment.isEmpty() ? NO_VALUE : Utils::Misc::parseHtmlLinks(comment.toHtmlEscaped()));
 
         const QString creator = m_torrent->creator();
+        m_ui->labelCreatedByVal->setToolTip(Qt::convertFromPlainText(creator));
         m_ui->labelCreatedByVal->setText(creator.isEmpty() ? NO_VALUE : creator);
 
         m_ui->labelPrivateVal->setText(m_torrent->isPrivate() ? tr("Yes") : tr("No"));
     }
     else
     {
+        for (QLabel *label : {m_ui->labelCreatedOnVal, m_ui->labelTotalSizeVal, m_ui->labelTotalPiecesVal, m_ui->labelCommentVal, m_ui->labelCreatedByVal, m_ui->labelProgressVal})
+            label->setText(NO_VALUE);
         m_ui->labelPrivateVal->setText(tr("N/A"));
     }
 
@@ -576,8 +583,7 @@ void PropertiesWidget::loadDynamicData()
 
                 // Progress
                 const qreal progress = m_torrent->progress() * 100.;
-                m_ui->labelProgressVal->setText(tr("%1 of %2 (%3%)", "(torrent pieces) e.g. 25 of 152 (16.4%)")
-                    .arg(QLocale().toString(m_torrent->piecesHave()), QLocale().toString(m_torrent->piecesCount()), Utils::String::fromDouble(progress, 1)));
+                m_ui->labelProgressVal->setText(Utils::String::fromDouble(progress, 1) + u'%');
 
                 m_torrent->fetchDownloadingPieces().then(this
                         , [this, torrent = QPointer(m_torrent)](const QBitArray &downloadingPieces)

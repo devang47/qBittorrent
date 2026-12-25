@@ -4,7 +4,6 @@ find_package(Qt6 ${minQt6Version} REQUIRED COMPONENTS Widgets Svg)
 qt_wrap_ui(UI_HEADERS
     aboutdialog.ui
     addnewtorrentdialog.ui
-    addtorrentparamswidget.ui
     autoexpandabledialog.ui
     banlistoptionsdialog.ui
     deletionconfirmationdialog.ui
@@ -14,7 +13,6 @@ qt_wrap_ui(UI_HEADERS
     previewselectdialog.ui
     properties/peersadditiondialog.ui
     properties/propertieswidget.ui
-    rss/automatedrssdownloader.ui
     shutdownconfirmdialog.ui
     speedlimitdialog.ui
     statsdialog.ui
@@ -32,7 +30,6 @@ add_library(qbt_gui STATIC
     # headers
     aboutdialog.h
     addnewtorrentdialog.h
-    addtorrentparamswidget.h
     advancedsettings.h
     autoexpandabledialog.h
     banlistoptionsdialog.h
@@ -68,7 +65,6 @@ add_library(qbt_gui STATIC
     properties/speedplotview.h
     properties/speedwidget.h
     raisedmessagebox.h
-    rss/automatedrssdownloader.h
     shutdownconfirmdialog.h
     speedlimitdialog.h
     statsdialog.h
@@ -124,7 +120,6 @@ add_library(qbt_gui STATIC
     # sources
     aboutdialog.cpp
     addnewtorrentdialog.cpp
-    addtorrentparamswidget.cpp
     advancedsettings.cpp
     autoexpandabledialog.cpp
     banlistoptionsdialog.cpp
@@ -155,7 +150,6 @@ add_library(qbt_gui STATIC
     properties/speedplotview.cpp
     properties/speedwidget.cpp
     raisedmessagebox.cpp
-    rss/automatedrssdownloader.cpp
     shutdownconfirmdialog.cpp
     speedlimitdialog.cpp
     statsdialog.cpp
