@@ -51,6 +51,11 @@ public:
     void setDownloadTrackerFavicon(bool value);
 
 private:
+    void changeEvent(QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
+    void updatePalette();
+
     TransferListWidget *m_transferList = nullptr;
     TrackersFilterWidget *m_trackersFilterWidget = nullptr;
     bool m_useSeparateTrackerStatusFilter = false;

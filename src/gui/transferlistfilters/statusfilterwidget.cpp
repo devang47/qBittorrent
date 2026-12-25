@@ -38,10 +38,13 @@
 #include "base/torrentfilter.h"
 #include "gui/transferlistwidget.h"
 #include "gui/uithememanager.h"
+#include "filteritemdelegate.h"
 
 StatusFilterWidget::StatusFilterWidget(QWidget *parent, TransferListWidget *transferList)
     : BaseFilterWidget(parent, transferList)
 {
+    setItemDelegate(new FilterItemDelegate(this, true));
+
     // Add status filters
     auto *all = new QListWidgetItem(this);
     all->setData(Qt::DisplayRole, tr("All (0)", "this is for the status filter"));
@@ -104,22 +107,6 @@ StatusFilterWidget::StatusFilterWidget(QWidget *parent, TransferListWidget *tran
 StatusFilterWidget::~StatusFilterWidget()
 {
     Preferences::instance()->setTransSelFilter(currentRow());
-}
-
-QSize StatusFilterWidget::sizeHint() const
-{
-    int numVisibleItems = 0;
-    for (int i = 0; i < count(); ++i)
-    {
-        if (!item(i)->isHidden())
-            ++numVisibleItems;
-    }
-
-    return {
-        // Width should be exactly the width of the content
-        sizeHintForColumn(0),
-        // Height should be exactly the height of the content
-        static_cast<int>((sizeHintForRow(0) + 2 * spacing()) * (numVisibleItems + 0.5))};
 }
 
 void StatusFilterWidget::updateTorrentStatus(const BitTorrent::Torrent *torrent)

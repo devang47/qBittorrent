@@ -49,6 +49,9 @@ namespace UIStyle
     QColor track(const QPalette &palette); // unfilled part of progress and pieces bars
     QColor separator(const QPalette &palette);
 
+    // Opaque color between `from` (`ratio` is 0) and `to` (`ratio` is 1)
+    QColor blend(const QColor &from, const QColor &to, qreal ratio);
+
     // One size smaller than `font`, for secondary text
     QFont smallFont(const QFont &font);
 

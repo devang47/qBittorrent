@@ -81,6 +81,12 @@ QColor UIStyle::separator(const QPalette &palette)
     return textWithAlpha(palette, 26, 30);
 }
 
+QColor UIStyle::blend(const QColor &from, const QColor &to, const qreal ratio)
+{
+    const auto blendChannel = [ratio](const int a, const int b) { return qRound(a + ((b - a) * ratio)); };
+    return {blendChannel(from.red(), to.red()), blendChannel(from.green(), to.green()), blendChannel(from.blue(), to.blue())};
+}
+
 QFont UIStyle::smallFont(const QFont &font)
 {
     QFont result = font;

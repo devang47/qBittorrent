@@ -1684,7 +1684,7 @@ void Preferences::setFiltersSidebarVisible(const bool value)
 
 int Preferences::getFiltersSidebarWidth() const
 {
-    return value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 120);
+    return value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 200);
 }
 
 void Preferences::setFiltersSidebarWidth(const int value)

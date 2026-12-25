@@ -127,6 +127,7 @@ add_library(qbt_gui STATIC
     transferlistfilters/categoryfiltermodel.h
     transferlistfilters/categoryfilterproxymodel.h
     transferlistfilters/categoryfilterwidget.h
+    transferlistfilters/filteritemdelegate.h
     transferlistfilters/statusfilterwidget.h
     transferlistfilters/tagfiltermodel.h
     transferlistfilters/tagfilterproxymodel.h
@@ -234,6 +235,7 @@ add_library(qbt_gui STATIC
     transferlistfilters/categoryfiltermodel.cpp
     transferlistfilters/categoryfilterproxymodel.cpp
     transferlistfilters/categoryfilterwidget.cpp
+    transferlistfilters/filteritemdelegate.cpp
     transferlistfilters/statusfilterwidget.cpp
     transferlistfilters/tagfiltermodel.cpp
     transferlistfilters/tagfilterproxymodel.cpp

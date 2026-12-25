@@ -30,7 +30,7 @@
 #include "basefilterwidget.h"
 
 #include "base/bittorrent/session.h"
-#include "gui/utils.h"
+#include "filteritemdelegate.h"
 
 constexpr int ALL_ROW = 0;
 
@@ -45,7 +45,7 @@ BaseFilterWidget::BaseFilterWidget(QWidget *parent, TransferListWidget *transfer
     setUniformItemSizes(true);
     setSpacing(0);
 
-    setIconSize(Utils::Gui::smallIconSize());
+    setItemDelegate(new FilterItemDelegate(this));
 
 #if defined(Q_OS_MACOS)
     setAttribute(Qt::WA_MacShowFocusRect, false);
@@ -63,11 +63,18 @@ BaseFilterWidget::BaseFilterWidget(QWidget *parent, TransferListWidget *transfer
 
 QSize BaseFilterWidget::sizeHint() const
 {
+    int numVisibleItems = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        if (!item(i)->isHidden())
+            ++numVisibleItems;
+    }
+
     return {
         // Width should be exactly the width of the content
         sizeHintForColumn(0),
         // Height should be exactly the height of the content
-        static_cast<int>((sizeHintForRow(0) + 2 * spacing()) * (count() + 0.5))};
+        ((sizeHintForRow(0) + (2 * spacing())) * numVisibleItems)};
 }
 
 QSize BaseFilterWidget::minimumSizeHint() const

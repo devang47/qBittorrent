@@ -224,7 +224,9 @@ QVariant CategoryFilterModel::data(const QModelIndex &index, int role) const
 
     if ((index.column() == 0) && (role == Qt::DecorationRole))
     {
-        return UIThemeManager::instance()->getIcon(u"view-categories"_s, u"inode-directory"_s);
+        return isSpecialItem(index)
+            ? UIThemeManager::instance()->getIcon(u"view-categories"_s, u"inode-directory"_s)
+            : UIThemeManager::instance()->getIcon(u"directory"_s, u"inode-directory"_s);
     }
 
     if ((index.column() == 0) && (role == Qt::DisplayRole))

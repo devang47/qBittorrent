@@ -29,14 +29,15 @@
 #include "categoryfilterwidget.h"
 
 #include <QMenu>
+#include <QStyleOption>
 
 #include "base/bittorrent/session.h"
 #include "base/global.h"
 #include "gui/torrentcategorydialog.h"
 #include "gui/uithememanager.h"
-#include "gui/utils.h"
 #include "categoryfiltermodel.h"
 #include "categoryfilterproxymodel.h"
+#include "filteritemdelegate.h"
 
 namespace
 {
@@ -68,7 +69,7 @@ CategoryFilterWidget::CategoryFilterWidget(QWidget *parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setUniformRowHeights(true);
     setHeaderHidden(true);
-    setIconSize(Utils::Gui::smallIconSize());
+    setItemDelegate(new FilterItemDelegate(this));
 #ifdef Q_OS_MACOS
     setAttribute(Qt::WA_MacShowFocusRect, false);
 #endif
@@ -158,7 +159,7 @@ QSize CategoryFilterWidget::sizeHint() const
     return
     {
         viewportSize.width(),
-        viewportSize.height() + static_cast<int>(0.5 * sizeHintForRow(0))
+        viewportSize.height()
     };
 }
 
@@ -188,6 +189,20 @@ void CategoryFilterWidget::rowsInserted(const QModelIndex &parent, const int sta
     updateGeometry();
 }
 
+void CategoryFilterWidget::drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const
+{
+    if (!model()->hasChildren(index))
+        return;
+
+    // Put the arrow between the edge of the row background and the icon
+    const QRect ltrArrowRect = rect.adjusted((rect.width() - FilterItemDelegate::BACKGROUND_MARGIN), 0, -1, 0);
+    const QRect arrowRect = QStyle::visualRect(layoutDirection(), rect, ltrArrowRect);
+
+    QStyleOption option;
+    option.initFrom(this);
+    FilterItemDelegate::paintExpandArrow(painter, arrowRect, option, isExpanded(index));
+}
+
 bool CategoryFilterWidget::hasAnySubcategory() const
 {
     const int rowCount = model()->rowCount();
@@ -203,7 +218,7 @@ bool CategoryFilterWidget::hasAnySubcategory() const
 void CategoryFilterWidget::adjustIndentation()
 {
     if (hasAnySubcategory())
-        resetIndentation();
+        setIndentation(FilterItemDelegate::CONTENT_MARGIN);
     else
         setIndentation(0);
 }
