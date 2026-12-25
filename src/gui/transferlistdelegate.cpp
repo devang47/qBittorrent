@@ -38,6 +38,7 @@
 #include <QModelIndex>
 #include <QPainter>
 #include <QStaticText>
+#include <QTextOption>
 #include <QTreeView>
 
 #include "base/global.h"
@@ -88,7 +89,7 @@ namespace
     {
         // Text layout is the slowest part of painting while most of the texts are the same every time.
         // Never deleted since the texts use fonts that don't exist anymore when static objects are destroyed
-        static auto *const cache = new QCache<TextKey, QStaticText>(500);
+        static auto *const cache = new QCache<TextKey, QStaticText>(2000);
 
         painter->setFont(font);
         painter->setPen(color);
@@ -100,6 +101,9 @@ namespace
             const QString singleLineText = QString(text).replace(u'\n', u' ');
             staticText = new QStaticText(painter->fontMetrics().elidedText(singleLineText, option.textElideMode, rect.width()));
             staticText->setTextFormat(Qt::PlainText);
+            QTextOption textOption;
+            textOption.setTextDirection(option.direction);
+            staticText->setTextOption(textOption);
             staticText->prepare(painter->transform(), font);
             cache->insert(key, staticText);
         }
