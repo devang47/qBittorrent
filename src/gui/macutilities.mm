@@ -123,11 +123,18 @@ namespace MacUtils
                     (UNAuthorizationOptionAlert + UNAuthorizationOptionSound)
                             completionHandler:^([[maybe_unused]] BOOL granted, NSError * _Nullable error)
                             {
-                                if (error)
+                                if (!error)
+                                    return;
+
+                                // This runs on another thread, and the application may be about to exit
+                                dispatch_async(dispatch_get_main_queue(), ^
                                 {
+                                    if (!Logger::instance())
+                                        return;
+
                                     LogMsg(QCoreApplication::translate("MacUtils", "Permission for notifications not granted. Error: \"%1\"").arg
                                                                                (QString::fromNSString(error.localizedDescription)), Log::WARNING);
-                                }
+                                });
                             }];
         }
     }
