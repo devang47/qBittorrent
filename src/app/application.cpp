@@ -874,11 +874,15 @@ int Application::exec()
     // The event loop starts with finishing the launch of the application, which takes a while.
     // A few torrents are restored in no time so show the main window before that.
     const QDeadlineTimer deadline {200ms};
-    while (!BitTorrent::Session::instance()->isRestored() && !deadline.hasExpired())
+    while (!m_isCleanupRun && !BitTorrent::Session::instance()->isRestored() && !deadline.hasExpired())
     {
         QCoreApplication::sendPostedEvents();
         QThread::usleep(200);
     }
+
+    // a request to quit was already handled in the loop above
+    if (m_isCleanupRun)
+        return EXIT_SUCCESS;
 #endif
 
     return BaseApplication::exec();
