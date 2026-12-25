@@ -770,6 +770,11 @@ void TransferListModel::loadUIThemeResources()
     m_completedIcon = themeManager->getIcon(u"checked-completed"_s, u"completed"_s);
     m_downloadingIcon = themeManager->getIcon(u"downloading"_s);
     m_errorIcon = themeManager->getIcon(u"error"_s);
+#ifdef Q_OS_MACOS
+    // The list draws its own circle around the symbol
+    if (!m_errorIcon.name().isEmpty())
+        m_errorIcon = QIcon::fromTheme(u"exclamationmark"_s);
+#endif
     m_movingIcon = themeManager->getIcon(u"set-location"_s);
     m_stoppedIcon = themeManager->getIcon(u"stopped"_s, u"media-playback-pause"_s);
     m_queuedIcon = themeManager->getIcon(u"queued"_s);

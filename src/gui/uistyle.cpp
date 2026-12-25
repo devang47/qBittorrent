@@ -148,6 +148,11 @@ QPixmap UIStyle::tintedIcon(const QIcon &icon, const int size, const QColor &col
         pixmap.fill(Qt::transparent);
         QPainter painter {&pixmap};
         icon.paint(&painter, QRect(0, 0, size, size));
+        // Symbols have the opacity of the text color (85%), add the rest
+        painter.setCompositionMode(QPainter::CompositionMode_Plus);
+        painter.setOpacity(0.2);
+        icon.paint(&painter, QRect(0, 0, size, size));
+        painter.setOpacity(1);
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.fillRect(QRect(0, 0, size, size), color);
         painter.end();

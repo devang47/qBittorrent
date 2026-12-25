@@ -51,19 +51,6 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace
 {
-    bool isDarkTheme()
-    {
-#ifdef Q_OS_MACOS
-        // The palette is still the old one when `QStyleHints::colorSchemeChanged` is emitted
-        if (!Preferences::instance()->useCustomUITheme())
-            return (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
-#endif
-
-        const QPalette palette = qApp->palette();
-        const QColor &color = palette.color(QPalette::Active, QPalette::Base);
-        return (color.lightness() < 127);
-    }
-
 #ifdef Q_OS_MACOS
     // Icons that have no entry here (e.g. the application logo) use the bundled SVG files
     QString sfSymbolName(const QString &iconId)
@@ -77,17 +64,17 @@ namespace
             {u"chart-line"_s, u"chart.xyaxis.line"_s},
             {u"checked-completed"_s, u"checkmark"_s},
             {u"configure"_s, u"gearshape"_s},
-            {u"connected"_s, u"bolt.horizontal.circle"_s},
+            {u"connected"_s, u"network"_s},
             {u"dialog-warning"_s, u"exclamationmark.triangle"_s},
             {u"directory"_s, u"folder"_s},
-            {u"disconnected"_s, u"bolt.horizontal.circle.fill"_s},
+            {u"disconnected"_s, u"network.slash"_s},
             {u"download"_s, u"arrow.down"_s},
             {u"downloading"_s, u"arrow.down"_s},
             {u"edit-clear"_s, u"xmark.circle"_s},
             {u"edit-copy"_s, u"doc.on.doc"_s},
             {u"edit-find"_s, u"magnifyingglass"_s},
             {u"edit-rename"_s, u"pencil"_s},
-            {u"error"_s, u"exclamationmark"_s},
+            {u"error"_s, u"exclamationmark.circle"_s},
             {u"fileicon"_s, u"doc"_s},
             {u"filter-active"_s, u"bolt"_s},
             {u"filter-all"_s, u"list.bullet"_s},
@@ -288,6 +275,19 @@ void UIThemeManager::setTrayIconStyle(const TrayIconStyle value)
     m_trayIconStyleSetting = value;
 }
 
+bool UIThemeManager::isDarkTheme() const
+{
+#ifdef Q_OS_MACOS
+    // The palette is still the old one when `QStyleHints::colorSchemeChanged` is emitted
+    if (!m_useCustomTheme)
+        return (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+#endif
+
+    const QPalette palette = qApp->palette();
+    const QColor &color = palette.color(QPalette::Active, QPalette::Base);
+    return (color.lightness() < 127);
+}
+
 void UIThemeManager::applyStyleSheet() const
 {
     qApp->setStyleSheet(QString::fromUtf8(m_themeSource->readStyleSheet()));
@@ -320,14 +320,16 @@ QIcon UIThemeManager::getIcon(const QString &iconId, [[maybe_unused]] const QStr
     }
 #endif
 
+    const QString iconPath = m_themeSource->getIconPath(iconId, colorMode).data();
     QIcon icon;
 #ifdef Q_OS_MACOS
-    if (const QString symbolName = sfSymbolName(iconId); !m_useCustomTheme && !symbolName.isEmpty())
+    // Symbols replace the bundled icons only, users can still provide their own ones
+    if (const QString symbolName = sfSymbolName(iconId); !m_useCustomTheme && iconPath.startsWith(u":/") && !symbolName.isEmpty())
         icon = QIcon::fromTheme(symbolName);
     // The symbol may be unavailable on older macOS versions
     if (icon.isNull())
 #endif
-        icon = QIcon(m_themeSource->getIconPath(iconId, colorMode).data());
+        icon = QIcon(iconPath);
     icons[iconId] = icon;
     return icon;
 }

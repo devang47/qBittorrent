@@ -72,7 +72,7 @@ namespace Color
         }
     }
 
-    // One hue per torrent status. Each one is legible as text on the list background
+    // One hue per torrent status. Each one is legible as text on the regular, alternate and (blue) selected rows
     namespace Status
     {
         namespace Dark
@@ -86,11 +86,11 @@ namespace Color
 
         namespace Light
         {
-            inline const QColor downloading = 0x0a6cff;
-            inline const QColor error = 0xd92d20;
+            inline const QColor downloading = 0x005de9;
+            inline const QColor error = 0xc7291d;
             inline const QColor inactive = 0x66666b;
-            inline const QColor seeding = 0x1a8542;
-            inline const QColor stalled = 0xa85900;
+            inline const QColor seeding = 0x17773b;
+            inline const QColor stalled = 0x9f5400;
         }
     }
 }

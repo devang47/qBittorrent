@@ -197,10 +197,18 @@ void TransferListDelegate::paintName(QPainter *painter, const QStyleOptionViewIt
     const int iconMargin = (BADGE_SIZE - BADGE_ICON_SIZE) / 2;
     const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
     const QPoint iconPos = badgeRect.topLeft() + QPoint(iconMargin, iconMargin);
-    const QPixmap pixmap = UIStyle::tintedIcon(icon, BADGE_ICON_SIZE, color, painter->device()->devicePixelRatio());
-    // Symbols are too thin at this size, the second pass makes their antialiased edges stronger
-    painter->drawPixmap(iconPos, pixmap);
-    painter->drawPixmap(iconPos, pixmap);
+    if (icon.name().isEmpty())
+    {
+        // Not a symbol, it has its own colors
+        icon.paint(painter, QRect(iconPos, QSize(BADGE_ICON_SIZE, BADGE_ICON_SIZE)));
+    }
+    else
+    {
+        const QPixmap pixmap = UIStyle::tintedIcon(icon, BADGE_ICON_SIZE, color, painter->device()->devicePixelRatio());
+        // Symbols are too thin at this size, the second pass makes their antialiased edges stronger
+        painter->drawPixmap(iconPos, pixmap);
+        painter->drawPixmap(iconPos, pixmap);
+    }
 
     const QFont font = nameFont(option.font);
     const QFont detailsFont = UIStyle::smallFont(option.font);

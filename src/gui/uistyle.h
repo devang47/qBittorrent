@@ -53,7 +53,7 @@ namespace UIStyle
     // Opaque color between `from` (`ratio` is 0) and `to` (`ratio` is 1)
     QColor blend(const QColor &from, const QColor &to, qreal ratio);
 
-    // One size smaller than `font`, for secondary text
+    // Two points smaller than `font` but not smaller than 9 points, for secondary text
     QFont smallFont(const QFont &font);
 
     // Fills `rect` with a rounded selection/hover background if `state` asks for it.

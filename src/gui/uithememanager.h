@@ -85,6 +85,7 @@ signals:
 private:
     UIThemeManager(); // singleton class
 
+    bool isDarkTheme() const;
     void applyPalette() const;
     void applyStyleSheet() const;
     void onColorSchemeChanged();
