@@ -31,16 +31,11 @@
 #include "optionsdialog.h"
 
 #include <algorithm>
-#include <chrono>
 #include <limits>
 
 #include <QApplication>
-#include <QClipboard>
-#include <QDebug>
-#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QEvent>
-#include <QFileDialog>
 #include <QMessageBox>
 #include <QScrollArea>
 #include <QStyledItemDelegate>
@@ -53,43 +48,23 @@
 
 #include "base/bittorrent/session.h"
 #include "base/bittorrent/sharelimits.h"
-#include "base/exceptions.h"
 #include "base/global.h"
 #include "base/net/portforwarder.h"
 #include "base/net/proxyconfigurationmanager.h"
-#include "base/net/smtpclient.h"
 #include "base/path.h"
 #include "base/preferences.h"
 #include "base/profile.h"
-#include "base/rss/rss_autodownloader.h"
-#include "base/rss/rss_session.h"
 #include "base/torrentfileguard.h"
-#include "base/torrentfileswatcher.h"
-#include "base/utils/apikey.h"
 #include "base/utils/compare.h"
-#include "base/utils/io.h"
-#include "base/utils/misc.h"
-#include "base/utils/net.h"
-#include "base/utils/password.h"
 #include "base/utils/random.h"
-#include "base/utils/sslkey.h"
 #include "advancedsettings.h"
 #include "banlistoptionsdialog.h"
 #include "interfaces/iguiapplication.h"
-#include "ipsubnetwhitelistoptionsdialog.h"
-#include "rss/automatedrssdownloader.h"
 #include "ui_optionsdialog.h"
 #include "uistyle.h"
 #include "uithemedialog.h"
 #include "uithememanager.h"
 #include "utils.h"
-#include "watchedfolderoptionsdialog.h"
-#include "watchedfoldersmodel.h"
-#include "webui/webui.h"
-
-#ifndef DISABLE_WEBUI
-#include "base/net/dnsupdater.h"
-#endif
 
 #ifdef Q_OS_MACOS
 #include "macutilities.h"
@@ -100,9 +75,6 @@
 #endif
 
 #define SETTINGS_KEY(name) u"OptionsDialog/" name
-
-const int WEBUI_MIN_USERNAME_LENGTH = 3;
-const int WEBUI_MIN_PASSWORD_LENGTH = 6;
 
 namespace
 {
@@ -129,30 +101,6 @@ namespace
             return (event->type() == QEvent::Wheel);
         }
     };
-
-    bool isValidWebUIUsernameLength(const QString &username)
-    {
-        return (username.length() >= WEBUI_MIN_USERNAME_LENGTH);
-    }
-
-    bool isValidWebUIUsernameCharacterSet(const QString &username)
-    {
-        return !username.contains(u":");
-    }
-
-    bool isValidWebUIPasswordLength(const QString &password)
-    {
-        return (password.length() >= WEBUI_MIN_PASSWORD_LENGTH);
-    }
-
-    QString maskAPIKey(const QString &key)
-    {
-        Q_ASSERT(Utils::APIKey::isValid(key));
-        if (!Utils::APIKey::isValid(key)) [[unlikely]]
-            return {};
-
-        return key.first(4) + QString((key.length() - 10), QChar(u'•')) + key.last(6);
-    }
 
     // Looks the same as items of the main window sidebar
     class SectionItemDelegate final : public QStyledItemDelegate
@@ -217,13 +165,6 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     m_ui->tabSelection->item(TAB_CONNECTION)->setIcon(UIThemeManager::instance()->getIcon(u"network-connect"_s, u"network-wired"_s));
     m_ui->tabSelection->item(TAB_DOWNLOADS)->setIcon(UIThemeManager::instance()->getIcon(u"download"_s, u"folder-download"_s));
     m_ui->tabSelection->item(TAB_SPEED)->setIcon(UIThemeManager::instance()->getIcon(u"speedometer"_s, u"chronometer"_s));
-    m_ui->tabSelection->item(TAB_RSS)->setIcon(UIThemeManager::instance()->getIcon(u"application-rss"_s, u"application-rss+xml"_s));
-    m_ui->tabSelection->item(TAB_SEARCH)->setIcon(UIThemeManager::instance()->getIcon(u"edit-find"_s));
-#ifdef DISABLE_WEBUI
-    m_ui->tabSelection->item(TAB_WEBUI)->setHidden(true);
-#else
-    m_ui->tabSelection->item(TAB_WEBUI)->setIcon(UIThemeManager::instance()->getIcon(u"preferences-webui"_s, u"network-server"_s));
-#endif
     m_ui->tabSelection->item(TAB_ADVANCED)->setIcon(UIThemeManager::instance()->getIcon(u"preferences-advanced"_s, u"preferences-other"_s));
 
     m_ui->tabSelection->setItemDelegate(new SectionItemDelegate(m_ui->tabSelection));
@@ -244,11 +185,6 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     loadConnectionTabOptions();
     loadSpeedTabOptions();
     loadBittorrentTabOptions();
-    loadRSSTabOptions();
-    loadSearchTabOptions();
-#ifndef DISABLE_WEBUI
-    loadWebUITabOptions();
-#endif
 
     // Load Advanced settings
     m_advancedSettings = new AdvancedSettings(app, m_ui->tabAdvancedPage);
@@ -270,7 +206,8 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     for (QSpinBox *widget : asConst(findChildren<QSpinBox *>()))
         widget->installEventFilter(wheelEventEater);
 
-    m_ui->tabSelection->setCurrentRow(m_storeLastViewedPage);
+    // The index could be stored by a version that had more pages
+    m_ui->tabSelection->setCurrentRow(std::clamp<int>(m_storeLastViewedPage, TAB_UI, TAB_ADVANCED));
 
     if (const QSize dialogSize = m_storeDialogSize; dialogSize.isValid())
         resize(dialogSize);
@@ -295,9 +232,6 @@ void OptionsDialog::loadBehaviorTabOptions()
 {
     const auto *pref = Preferences::instance();
     const auto *session = BitTorrent::Session::instance();
-
-    initializeLanguageCombo();
-    setLocale(pref->getLocale());
 
     initializeStyleCombo();
     initializeColorSchemeOptions();
@@ -421,7 +355,6 @@ void OptionsDialog::loadBehaviorTabOptions()
     m_ui->checkBoxExternalIPStatusBar->setChecked(pref->isStatusbarExternalIPDisplayed());
     m_ui->checkBoxPerformanceWarning->setChecked(session->isPerformanceWarningEnabled());
 
-    connect(m_ui->comboLanguage, qComboBoxCurrentIndexChanged, this, &ThisType::enableApplyButton);
     connect(m_ui->comboStyle, qComboBoxCurrentIndexChanged, this, &ThisType::enableApplyButton);
 #ifdef QBT_HAS_COLORSCHEME_OPTION
     connect(m_ui->comboColorScheme, qComboBoxCurrentIndexChanged, this, &ThisType::enableApplyButton);
@@ -509,13 +442,6 @@ void OptionsDialog::saveBehaviorTabOptions() const
 {
     auto *pref = Preferences::instance();
     auto *session = BitTorrent::Session::instance();
-
-    // Load the translation
-    if (const QString locale = getLocale(); locale != pref->getLocale())
-    {
-        pref->setLocale(locale);
-        app()->loadTranslation(locale);
-    }
 
     pref->setStyle(m_ui->comboStyle->currentData().toString());
 
@@ -681,91 +607,8 @@ void OptionsDialog::loadDownloadsTabOptions()
     m_ui->textDownloadPath->setMode(FileSystemPathEdit::Mode::DirectorySave);
     m_ui->textDownloadPath->setSelectedPath(session->downloadPath());
 
-    auto *watchedFoldersModel = new WatchedFoldersModel(TorrentFilesWatcher::instance(), this);
-    connect(watchedFoldersModel, &QAbstractListModel::dataChanged, this, &ThisType::enableApplyButton);
-    m_ui->scanFoldersView->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_ui->scanFoldersView->setModel(watchedFoldersModel);
-    connect(m_ui->scanFoldersView->selectionModel(), &QItemSelectionModel::selectionChanged, this, &ThisType::handleWatchedFolderViewSelectionChanged);
-    connect(m_ui->scanFoldersView, &QTreeView::doubleClicked, this, &ThisType::editWatchedFolderOptions);
-
     m_ui->groupExcludedFileNames->setChecked(session->isExcludedFileNamesEnabled());
     m_ui->textExcludedFileNames->setPlainText(session->excludedFileNames().join(u'\n'));
-
-    m_ui->groupMailNotification->setChecked(pref->isMailNotificationEnabled());
-    m_ui->senderEmailTxt->setText(pref->getMailNotificationSender());
-    m_ui->senderEmailTxt->setToolTip(tr("Provide the sending email address."));
-    m_ui->lineEditDestEmail->setText(pref->getMailNotificationEmail());
-    m_ui->lineEditDestEmail->setToolTip(tr("Provide the recipient email address or addresses.")
-        + u"\n\n"
-        + tr("Separate multiple emails with a semicolon.")
-        + u"\n"
-        + tr("Separate multiple email addresses within each email with a comma.")
-        + u"\n\n"
-        + tr("Example:")
-        + u"\n"
-        + tr("a@x.com;b@y.com,c@z.com - send two emails: the first to just a@x.com, the second to both b@y.com and c@z.com")
-        + u"\n\n"
-        + tr("Note: b@y.com & c@z.com will both see each other's email addresses, whereas a@x.com will not see them nor be seen."));
-    m_ui->lineEditSMTPServer->setText(pref->getMailNotificationSMTP());
-    m_ui->lineEditSMTPServer->setToolTip(tr("Provide the SMTP server address for sending email notifications.")
-        + u"\n\n"
-        + tr("The server address can be entered either as a DNS name or an IP address (DNS name recommended).")
-        + u"\n"
-        + tr("To manually specify the server port, add a colon and then the port number to the end.")
-        + u"\n\n"
-        + tr("Example:")
-        + u"\n"
-        + tr("smtp.example.com:465 - connect to server smtp.example.com on port 465"));
-    m_ui->comboSMTPEncryption->setToolTip(u"<html><body>"
-        + u"<p>%1</p>"_s.arg(tr("Select the encryption type used when sending SMTP emails"))
-        + u"<p>"
-        + u"<b>%1</b>: %2<br>"_s.arg(tr("None"), tr("no encryption used when sending emails"))
-        + u"<b>%1</b> <em>[%2] : [%3]</em>"_s.arg(tr("(last choice if no other option)"), tr("Default port"), QString::number(Net::SMTP_DEFAULT_PORT))
-        + u"</p>"
-        + u"<p>"
-        + u"<b>%1</b>: %2<br>"_s.arg(tr("STARTTLS"), tr("use STARTTLS encryption when sending emails"))
-        + u"<b>%1</b> <em>[%2] : [%3]</em>"_s.arg(tr("(alternative choice if supported)"), tr("Default port"), QString::number(Net::SMTP_DEFAULT_PORT_STARTTLS))
-        + u"</p>"
-        + u"<p>"
-        + u"<b>%1</b>: %2<br>"_s.arg(tr("SMTPS"), tr("use SMTPS encryption when sending emails"))
-        + u"<b>%1</b> <em>[%2] : [%3]</em>"_s.arg(tr("(best choice if supported)"), tr("Default port"), QString::number(Net::SMTP_DEFAULT_PORT_SSL))
-        + u"</p>"
-        + u"</body></html>");
-    m_ui->comboSMTPEncryption->addItem(tr("None"), QVariant::fromValue(Net::SMTPEncryptionType::None));
-    m_ui->comboSMTPEncryption->addItem(tr("STARTTLS"), QVariant::fromValue(Net::SMTPEncryptionType::STARTTLS));
-    m_ui->comboSMTPEncryption->addItem(tr("SMTPS"), QVariant::fromValue(Net::SMTPEncryptionType::SMTPS));
-    m_ui->comboSMTPEncryption->setCurrentIndex(m_ui->comboSMTPEncryption->findData(QVariant::fromValue(pref->getMailNotificationSMTPEncryptionType())));
-    changeSMTPEncryptionPortInfoLabel();
-    m_ui->groupMailNotifAuth->setChecked(pref->getMailNotificationSMTPAuth());
-    m_ui->mailNotifUsername->setText(pref->getMailNotificationSMTPUsername());
-    m_ui->mailNotifPassword->setText(pref->getMailNotificationSMTPPassword());
-
-    m_ui->groupBoxRunOnAdded->setChecked(pref->isAutoRunOnTorrentAddedEnabled());
-    m_ui->groupBoxRunOnFinished->setChecked(pref->isAutoRunOnTorrentFinishedEnabled());
-    m_ui->lineEditRunOnAdded->setText(pref->getAutoRunOnTorrentAddedProgram());
-    m_ui->lineEditRunOnFinished->setText(pref->getAutoRunOnTorrentFinishedProgram());
-#if defined(Q_OS_WIN)
-    m_ui->autoRunConsole->setChecked(pref->isAutoRunConsoleEnabled());
-#else
-    m_ui->autoRunConsole->hide();
-#endif
-    const auto autoRunStr = u"%1\n    %2\n    %3\n    %4\n    %5\n    %6\n    %7\n    %8\n    %9\n    %10\n    %11\n    %12\n    %13\n    %14\n%15"_s
-        .arg(tr("Supported parameters (case sensitive):")
-            , tr("%N: Torrent name")
-            , tr("%L: Category")
-            , tr("%G: Tags (separated by comma)")
-            , tr("%F: Content path (same as root path for multifile torrent)")
-            , tr("%R: Root path (first torrent subdirectory path)")
-            , tr("%D: Save path")
-            , tr("%C: Number of files")
-            , tr("%Z: Torrent size (bytes)"))
-        .arg(tr("%T: Current tracker")
-            , tr("%I: Info hash v1 (or '-' if unavailable)")
-            , tr("%J: Info hash v2 (or '-' if unavailable)")
-            , tr("%K: Torrent ID (either sha-1 info hash for v1 torrent or truncated sha-256 info hash for v2/hybrid torrent)")
-            , tr("%M: Comment")
-            , tr("Tip: Encapsulate parameter with quotation marks to avoid text being cut off at whitespace (e.g., \"%N\")"));
-    m_ui->labelAutoRunParam->setText(autoRunStr);
 
     connect(m_ui->checkAdditionDialog, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->checkAdditionDialogFront, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
@@ -814,32 +657,8 @@ void OptionsDialog::loadDownloadsTabOptions()
     connect(m_ui->checkUseDownloadPath, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->checkUseDownloadPath, &QAbstractButton::toggled, m_ui->textDownloadPath, &QWidget::setEnabled);
 
-    connect(m_ui->addWatchedFolderButton, &QAbstractButton::clicked, this, &ThisType::enableApplyButton);
-
     connect(m_ui->groupExcludedFileNames, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->textExcludedFileNames, &QPlainTextEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->removeWatchedFolderButton, &QAbstractButton::clicked, this, &ThisType::enableApplyButton);
-
-    connect(m_ui->groupMailNotification, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->senderEmailTxt, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->lineEditDestEmail, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->lineEditSMTPServer, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->comboSMTPEncryption, qComboBoxCurrentIndexChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->comboSMTPEncryption, qComboBoxCurrentIndexChanged, this, &ThisType::changeSMTPEncryptionPortInfoLabel);
-    connect(m_ui->groupMailNotifAuth, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->mailNotifUsername, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->mailNotifPassword, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->sendTestEmail, &QPushButton::clicked, this, [this]
-    {
-        app()->sendTestEmail();
-        QMessageBox::information(this, tr("Test email"), tr("Attempted to send test email.\nCheck your inbox to confirm success.\nCheck the Execution Log for errors."));
-    });
-
-    connect(m_ui->groupBoxRunOnAdded, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->lineEditRunOnAdded, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->groupBoxRunOnFinished, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->lineEditRunOnFinished, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->autoRunConsole, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
 }
 
 void OptionsDialog::saveDownloadsTabOptions() const
@@ -886,28 +705,8 @@ void OptionsDialog::saveDownloadsTabOptions() const
     session->setDownloadPathEnabled(m_ui->checkUseDownloadPath->isChecked());
     session->setDownloadPath(m_ui->textDownloadPath->selectedPath());
 
-    auto *watchedFoldersModel = static_cast<WatchedFoldersModel *>(m_ui->scanFoldersView->model());
-    watchedFoldersModel->apply();
-
     session->setExcludedFileNamesEnabled(m_ui->groupExcludedFileNames->isChecked());
     session->setExcludedFileNames(m_ui->textExcludedFileNames->toPlainText().split(u'\n', Qt::SkipEmptyParts));
-
-    pref->setMailNotificationEnabled(m_ui->groupMailNotification->isChecked());
-    pref->setMailNotificationSender(m_ui->senderEmailTxt->text());
-    pref->setMailNotificationEmail(m_ui->lineEditDestEmail->text());
-    pref->setMailNotificationSMTP(m_ui->lineEditSMTPServer->text());
-    pref->setMailNotificationSMTPEncryptionType(m_ui->comboSMTPEncryption->currentData().value<Net::SMTPEncryptionType>());
-    pref->setMailNotificationSMTPAuth(m_ui->groupMailNotifAuth->isChecked());
-    pref->setMailNotificationSMTPUsername(m_ui->mailNotifUsername->text());
-    pref->setMailNotificationSMTPPassword(m_ui->mailNotifPassword->text());
-
-    pref->setAutoRunOnTorrentAddedEnabled(m_ui->groupBoxRunOnAdded->isChecked());
-    pref->setAutoRunOnTorrentAddedProgram(m_ui->lineEditRunOnAdded->text().trimmed());
-    pref->setAutoRunOnTorrentFinishedEnabled(m_ui->groupBoxRunOnFinished->isChecked());
-    pref->setAutoRunOnTorrentFinishedProgram(m_ui->lineEditRunOnFinished->text().trimmed());
-#if defined(Q_OS_WIN)
-    pref->setAutoRunConsoleEnabled(m_ui->autoRunConsole->isChecked());
-#endif
 }
 
 void OptionsDialog::loadConnectionTabOptions()
@@ -975,20 +774,6 @@ void OptionsDialog::loadConnectionTabOptions()
         m_ui->spinMaxUploadsPerTorrent->setEnabled(false);
     }
 
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    m_ui->textI2PHost->setText(session->I2PAddress());
-    m_ui->spinI2PPort->setValue(session->I2PPort());
-    m_ui->checkI2PMixed->setChecked(session->I2PMixedMode());
-    m_ui->groupI2P->setChecked(session->isI2PEnabled());
-#if LIBTORRENT_VERSION_NUM >= 20100
-    m_ui->checkI2PPeX->setChecked(session->isI2PPeXEnabled());
-#else
-    m_ui->checkI2PPeX->hide();
-#endif // LIBTORRENT_VERSION_NUM >= 20100
-#else
-    m_ui->groupI2P->hide();
-#endif
-
     const auto *proxyConfigManager = Net::ProxyConfigurationManager::instance();
     const Net::ProxyConfiguration proxyConf = proxyConfigManager->proxyConfiguration();
 
@@ -1008,7 +793,6 @@ void OptionsDialog::loadConnectionTabOptions()
 
     m_ui->checkProxyPeerConnections->setChecked(session->isProxyPeerConnectionsEnabled());
     m_ui->checkProxyBitTorrent->setChecked(Preferences::instance()->useProxyForBT());
-    m_ui->checkProxyRSS->setChecked(Preferences::instance()->useProxyForRSS());
     m_ui->checkProxyMisc->setChecked(Preferences::instance()->useProxyForGeneralPurposes());
 
     m_ui->checkIPFilter->setChecked(session->isIPFilteringEnabled());
@@ -1043,21 +827,10 @@ void OptionsDialog::loadConnectionTabOptions()
     connect(m_ui->textProxyIP, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
     connect(m_ui->spinProxyPort, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
 
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    connect(m_ui->textI2PHost, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->spinI2PPort, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkI2PMixed, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
-#if LIBTORRENT_VERSION_NUM >= 20100
-    connect(m_ui->checkI2PPeX, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
-#endif // LIBTORRENT_VERSION_NUM >= 20100
-    connect(m_ui->groupI2P, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-#endif
-
     connect(m_ui->checkProxyBitTorrent, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->checkProxyBitTorrent, &QGroupBox::toggled, this, &ThisType::adjustProxyOptions);
     connect(m_ui->checkProxyPeerConnections, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->checkProxyHostnameLookup, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkProxyRSS, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
     connect(m_ui->checkProxyMisc, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
 
     connect(m_ui->checkProxyAuth, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
@@ -1084,16 +857,6 @@ void OptionsDialog::saveConnectionTabOptions() const
     session->setMaxUploads(getMaxUploads());
     session->setMaxUploadsPerTorrent(getMaxUploadsPerTorrent());
 
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    session->setI2PEnabled(m_ui->groupI2P->isChecked());
-    session->setI2PAddress(m_ui->textI2PHost->text().trimmed());
-    session->setI2PPort(m_ui->spinI2PPort->value());
-    session->setI2PMixedMode(m_ui->checkI2PMixed->isChecked());
-#if LIBTORRENT_VERSION_NUM >= 20100
-    session->setI2PPeXEnabled(m_ui->checkI2PPeX->isChecked());
-#endif // LIBTORRENT_VERSION_NUM >= 20100
-#endif
-
     auto *proxyConfigManager = Net::ProxyConfigurationManager::instance();
     Net::ProxyConfiguration proxyConf;
     proxyConf.type = getProxyType();
@@ -1106,7 +869,6 @@ void OptionsDialog::saveConnectionTabOptions() const
     proxyConfigManager->setProxyConfiguration(proxyConf);
 
     Preferences::instance()->setUseProxyForBT(m_ui->checkProxyBitTorrent->isChecked());
-    Preferences::instance()->setUseProxyForRSS(m_ui->checkProxyRSS->isChecked());
     Preferences::instance()->setUseProxyForGeneralPurposes(m_ui->checkProxyMisc->isChecked());
 
     session->setProxyPeerConnectionsEnabled(m_ui->checkProxyPeerConnections->isChecked());
@@ -1371,312 +1133,6 @@ void OptionsDialog::saveBittorrentTabOptions() const
     session->setAdditionalTrackersURL(m_ui->textTrackersURL->text());
 }
 
-void OptionsDialog::loadRSSTabOptions()
-{
-    const auto *rssSession = RSS::Session::instance();
-    const auto *autoDownloader = RSS::AutoDownloader::instance();
-
-    m_ui->checkRSSEnable->setChecked(rssSession->isProcessingEnabled());
-    m_ui->spinRSSRefreshInterval->setValue(rssSession->refreshInterval());
-    m_ui->spinRSSFetchDelay->setValue(rssSession->fetchDelay().count());
-    m_ui->spinRSSMaxArticlesPerFeed->setValue(rssSession->maxArticlesPerFeed());
-    m_ui->checkRSSAutoDownloaderEnable->setChecked(autoDownloader->isProcessingEnabled());
-    m_ui->textSmartEpisodeFilters->setPlainText(autoDownloader->smartEpisodeFilters().join(u'\n'));
-    m_ui->checkSmartFilterDownloadRepacks->setChecked(autoDownloader->downloadRepacks());
-
-    connect(m_ui->checkRSSEnable, &QCheckBox::toggled, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->checkRSSAutoDownloaderEnable, &QCheckBox::toggled, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->btnEditRules, &QPushButton::clicked, this, [this]()
-    {
-        auto *downloader = new AutomatedRssDownloader(this);
-        downloader->setAttribute(Qt::WA_DeleteOnClose);
-        downloader->open();
-    });
-    connect(m_ui->textSmartEpisodeFilters, &QPlainTextEdit::textChanged, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->checkSmartFilterDownloadRepacks, &QCheckBox::toggled, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->spinRSSRefreshInterval, qSpinBoxValueChanged, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->spinRSSFetchDelay, qSpinBoxValueChanged, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->spinRSSMaxArticlesPerFeed, qSpinBoxValueChanged, this, &OptionsDialog::enableApplyButton);
-}
-
-void OptionsDialog::saveRSSTabOptions() const
-{
-    auto *rssSession = RSS::Session::instance();
-    auto *autoDownloader = RSS::AutoDownloader::instance();
-
-    rssSession->setProcessingEnabled(m_ui->checkRSSEnable->isChecked());
-    rssSession->setRefreshInterval(m_ui->spinRSSRefreshInterval->value());
-    rssSession->setFetchDelay(std::chrono::seconds(m_ui->spinRSSFetchDelay->value()));
-    rssSession->setMaxArticlesPerFeed(m_ui->spinRSSMaxArticlesPerFeed->value());
-    autoDownloader->setProcessingEnabled(m_ui->checkRSSAutoDownloaderEnable->isChecked());
-    autoDownloader->setSmartEpisodeFilters(m_ui->textSmartEpisodeFilters->toPlainText().split(u'\n', Qt::SkipEmptyParts));
-    autoDownloader->setDownloadRepacks(m_ui->checkSmartFilterDownloadRepacks->isChecked());
-}
-
-void OptionsDialog::loadSearchTabOptions()
-{
-    const auto *pref = Preferences::instance();
-
-    m_ui->groupStoreSearchJobs->setChecked(pref->storeSearchJobs());
-    m_ui->checkStoreSearchJobResults->setChecked(pref->storeSearchJobResults());
-    m_ui->searchHistoryLengthSpinBox->setValue(pref->searchHistoryLength());
-    m_ui->checkCloseSearchTabWithMiddleClick->setChecked(pref->closeSearchTabWithMiddleClick());
-
-    connect(m_ui->groupStoreSearchJobs, &QGroupBox::toggled, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->checkStoreSearchJobResults, &QCheckBox::toggled, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->searchHistoryLengthSpinBox, qSpinBoxValueChanged, this, &OptionsDialog::enableApplyButton);
-    connect(m_ui->checkCloseSearchTabWithMiddleClick, &QCheckBox::toggled, this, &OptionsDialog::enableApplyButton);
-}
-
-void OptionsDialog::saveSearchTabOptions() const
-{
-    auto *pref = Preferences::instance();
-
-    pref->setStoreSearchJobs(m_ui->groupStoreSearchJobs->isChecked());
-    pref->setStoreSearchJobResults(m_ui->checkStoreSearchJobResults->isChecked());
-    pref->setSearchHistoryLength(m_ui->searchHistoryLengthSpinBox->value());
-    pref->setCloseSearchTabWithMiddleClick(m_ui->checkCloseSearchTabWithMiddleClick->isChecked());
-}
-
-#ifndef DISABLE_WEBUI
-void OptionsDialog::loadWebUITabOptions()
-{
-    const auto *pref = Preferences::instance();
-
-    m_ui->textWebUIHttpsCert->setMode(FileSystemPathEdit::Mode::FileOpen);
-    m_ui->textWebUIHttpsCert->setFileNameFilter(tr("Certificate") + u" (*.cer *.crt *.pem)");
-    m_ui->textWebUIHttpsCert->setDialogCaption(tr("Select certificate"));
-    m_ui->textWebUIHttpsKey->setMode(FileSystemPathEdit::Mode::FileOpen);
-    m_ui->textWebUIHttpsKey->setFileNameFilter(tr("Private key") + u" (*.key *.pem)");
-    m_ui->textWebUIHttpsKey->setDialogCaption(tr("Select private key"));
-    m_ui->textWebUIRootFolder->setMode(FileSystemPathEdit::Mode::DirectoryOpen);
-    m_ui->textWebUIRootFolder->setDialogCaption(tr("Choose Alternative UI files location"));
-
-    if (app()->webUI()->isErrored())
-        m_ui->labelWebUIError->setText(tr("WebUI configuration failed. Reason: %1").arg(app()->webUI()->errorMessage()));
-    else
-        m_ui->labelWebUIError->hide();
-
-    m_ui->checkWebUI->setChecked(pref->isWebUIEnabled());
-    m_ui->textWebUIAddress->setText(pref->getWebUIAddress());
-    m_ui->spinWebUIPort->setValue(pref->getWebUIPort());
-    m_ui->checkWebUIUPnP->setChecked(pref->useUPnPForWebUIPort());
-    m_ui->checkWebUIHttps->setChecked(pref->isWebUIHttpsEnabled());
-    webUIHttpsCertChanged(pref->getWebUIHttpsCertificatePath());
-    webUIHttpsKeyChanged(pref->getWebUIHttpsKeyPath());
-    m_ui->textWebUIUsername->setText(pref->getWebUIUsername());
-
-    // API Key
-    if (const QString apiKey = pref->getWebUIApiKey(); Utils::APIKey::isValid(apiKey))
-        m_currentAPIKey = apiKey;
-    else
-        m_currentAPIKey.clear();
-    setupWebUIAPIKey();
-
-    m_ui->checkBypassLocalAuth->setChecked(!pref->isWebUILocalAuthEnabled());
-    m_ui->checkBypassAuthSubnetWhitelist->setChecked(pref->isWebUIAuthSubnetWhitelistEnabled());
-    m_ui->IPSubnetWhitelistButton->setEnabled(m_ui->checkBypassAuthSubnetWhitelist->isChecked());
-    m_ui->spinBanCounter->setValue(pref->getWebUIMaxAuthFailCount());
-    m_ui->spinBanDuration->setValue(pref->getWebUIBanDuration().count());
-    m_ui->spinSessionTimeout->setValue(pref->getWebUISessionTimeout());
-    m_ui->spinBoxWebUISessionsCountLimit->setValue(pref->getWebUISessionsCountLimit());
-    // Alternative UI
-    m_ui->groupAltWebUI->setChecked(pref->isAltWebUIEnabled());
-    m_ui->textWebUIRootFolder->setSelectedPath(pref->getWebUIRootFolder());
-    // Security
-    m_ui->checkClickjacking->setChecked(pref->isWebUIClickjackingProtectionEnabled());
-    m_ui->checkCSRFProtection->setChecked(pref->isWebUICSRFProtectionEnabled());
-    m_ui->checkSecureCookie->setChecked(pref->isWebUISecureCookieEnabled());
-    m_ui->groupHostHeaderValidation->setChecked(pref->isWebUIHostHeaderValidationEnabled());
-    m_ui->textServerDomains->setText(pref->getServerDomains());
-    // Custom HTTP headers
-    m_ui->groupWebUIAddCustomHTTPHeaders->setChecked(pref->isWebUICustomHTTPHeadersEnabled());
-    m_ui->textWebUICustomHTTPHeaders->setPlainText(pref->getWebUICustomHTTPHeaders());
-    // Reverse proxy
-    m_ui->groupEnableReverseProxySupport->setChecked(pref->isWebUIReverseProxySupportEnabled());
-    m_ui->textTrustedReverseProxiesList->setText(pref->getWebUITrustedReverseProxiesList());
-    // DynDNS
-    m_ui->checkDynDNS->setChecked(pref->isDynDNSEnabled());
-    m_ui->comboDNSService->setCurrentIndex(static_cast<int>(pref->getDynDNSService()));
-    m_ui->domainNameTxt->setText(pref->getDynDomainName());
-    m_ui->DNSUsernameTxt->setText(pref->getDynDNSUsername());
-    m_ui->DNSPasswordTxt->setText(pref->getDynDNSPassword());
-
-    connect(m_ui->checkWebUI, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIAddress, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->spinWebUIPort, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkWebUIUPnP, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkWebUIHttps, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIHttpsCert, &FileSystemPathLineEdit::selectedPathChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIHttpsCert, &FileSystemPathLineEdit::selectedPathChanged, this, &OptionsDialog::webUIHttpsCertChanged);
-    connect(m_ui->textWebUIHttpsKey, &FileSystemPathLineEdit::selectedPathChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIHttpsKey, &FileSystemPathLineEdit::selectedPathChanged, this, &OptionsDialog::webUIHttpsKeyChanged);
-
-    connect(m_ui->textWebUIUsername, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIPassword, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    m_ui->btnWebUIAPIKeyCopy->setIcon(UIThemeManager::instance()->getIcon(u"edit-copy"_s));
-    m_ui->btnWebUIAPIKeyRotate->setIcon(UIThemeManager::instance()->getIcon(u"view-refresh"_s));
-    m_ui->btnWebUIAPIKeyDelete->setIcon(UIThemeManager::instance()->getIcon(u"list-remove"_s));
-    connect(m_ui->btnWebUIAPIKeyCopy, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyCopyClicked);
-    connect(m_ui->btnWebUIAPIKeyRotate, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyRotateClicked);
-    connect(m_ui->btnWebUIAPIKeyDelete, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyDeleteClicked);
-
-    connect(m_ui->checkBypassLocalAuth, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkBypassAuthSubnetWhitelist, &QAbstractButton::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkBypassAuthSubnetWhitelist, &QAbstractButton::toggled, m_ui->IPSubnetWhitelistButton, &QWidget::setEnabled);
-    connect(m_ui->spinBanCounter, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->spinBanDuration, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->spinSessionTimeout, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->spinBoxWebUISessionsCountLimit, qSpinBoxValueChanged, this, &ThisType::enableApplyButton);
-
-    connect(m_ui->groupAltWebUI, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUIRootFolder, &FileSystemPathLineEdit::selectedPathChanged, this, &ThisType::enableApplyButton);
-
-    connect(m_ui->checkClickjacking, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkCSRFProtection, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->checkSecureCookie, &QCheckBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->groupHostHeaderValidation, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textServerDomains, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-
-    connect(m_ui->groupWebUIAddCustomHTTPHeaders, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textWebUICustomHTTPHeaders, &QPlainTextEdit::textChanged, this, &OptionsDialog::enableApplyButton);
-
-    connect(m_ui->groupEnableReverseProxySupport, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->textTrustedReverseProxiesList, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-
-    connect(m_ui->checkDynDNS, &QGroupBox::toggled, this, &ThisType::enableApplyButton);
-    connect(m_ui->comboDNSService, qComboBoxCurrentIndexChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->domainNameTxt, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->DNSUsernameTxt, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-    connect(m_ui->DNSPasswordTxt, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
-}
-
-void OptionsDialog::saveWebUITabOptions() const
-{
-    auto *pref = Preferences::instance();
-
-    const bool webUIEnabled = isWebUIEnabled();
-
-    pref->setWebUIEnabled(webUIEnabled);
-    pref->setWebUIAddress(m_ui->textWebUIAddress->text());
-    pref->setWebUIPort(m_ui->spinWebUIPort->value());
-    pref->setUPnPForWebUIPort(m_ui->checkWebUIUPnP->isChecked());
-    pref->setWebUIHttpsEnabled(m_ui->checkWebUIHttps->isChecked());
-    pref->setWebUIHttpsCertificatePath(m_ui->textWebUIHttpsCert->selectedPath());
-    pref->setWebUIHttpsKeyPath(m_ui->textWebUIHttpsKey->selectedPath());
-    pref->setWebUIMaxAuthFailCount(m_ui->spinBanCounter->value());
-    pref->setWebUIBanDuration(std::chrono::seconds {m_ui->spinBanDuration->value()});
-    pref->setWebUISessionTimeout(m_ui->spinSessionTimeout->value());
-    pref->setWebUISessionsCountLimit(m_ui->spinBoxWebUISessionsCountLimit->value());
-    // Authentication
-    if (const QString username = webUIUsername(); isValidWebUIUsernameLength(username) && isValidWebUIUsernameCharacterSet(username))
-        pref->setWebUIUsername(username);
-    if (const QString password = webUIPassword(); isValidWebUIPasswordLength(password))
-        pref->setWebUIPassword(Utils::Password::PBKDF2::generate(password));
-    pref->setWebUILocalAuthEnabled(!m_ui->checkBypassLocalAuth->isChecked());
-    pref->setWebUIAuthSubnetWhitelistEnabled(m_ui->checkBypassAuthSubnetWhitelist->isChecked());
-    // Alternative UI
-    pref->setAltWebUIEnabled(m_ui->groupAltWebUI->isChecked());
-    pref->setWebUIRootFolder(m_ui->textWebUIRootFolder->selectedPath());
-    // Security
-    pref->setWebUIClickjackingProtectionEnabled(m_ui->checkClickjacking->isChecked());
-    pref->setWebUICSRFProtectionEnabled(m_ui->checkCSRFProtection->isChecked());
-    pref->setWebUISecureCookieEnabled(m_ui->checkSecureCookie->isChecked());
-    pref->setWebUIHostHeaderValidationEnabled(m_ui->groupHostHeaderValidation->isChecked());
-    pref->setServerDomains(m_ui->textServerDomains->text());
-    // Custom HTTP headers
-    pref->setWebUICustomHTTPHeadersEnabled(m_ui->groupWebUIAddCustomHTTPHeaders->isChecked());
-    pref->setWebUICustomHTTPHeaders(m_ui->textWebUICustomHTTPHeaders->toPlainText());
-    // Reverse proxy
-    pref->setWebUIReverseProxySupportEnabled(m_ui->groupEnableReverseProxySupport->isChecked());
-    pref->setWebUITrustedReverseProxiesList(m_ui->textTrustedReverseProxiesList->text());
-    // DynDNS
-    pref->setDynDNSEnabled(m_ui->checkDynDNS->isChecked());
-    pref->setDynDNSService(static_cast<DNS::Service>(m_ui->comboDNSService->currentIndex()));
-    pref->setDynDomainName(m_ui->domainNameTxt->text());
-    pref->setDynDNSUsername(m_ui->DNSUsernameTxt->text());
-    pref->setDynDNSPassword(m_ui->DNSPasswordTxt->text());
-}
-
-void OptionsDialog::onBtnWebUIAPIKeyCopyClicked()
-{
-    if (!m_currentAPIKey.isEmpty())
-        QApplication::clipboard()->setText(m_currentAPIKey);
-}
-
-void OptionsDialog::onBtnWebUIAPIKeyRotateClicked()
-{
-    const QString title = m_currentAPIKey.isEmpty()
-        ? tr("Generate API key")
-        : tr("Rotate API key");
-    const QString message = m_currentAPIKey.isEmpty()
-        ? tr("Generate an API key? This key can be used to interact with qBittorrent's API.")
-        : tr("Rotate this API key? The current key will immediately stop working and a new key will be generated.");
-
-    const QMessageBox::StandardButton button = QMessageBox::question(
-        this, title, message, (QMessageBox::Yes | QMessageBox::No), QMessageBox::No);
-
-    if (button == QMessageBox::Yes)
-    {
-        m_currentAPIKey = Utils::APIKey::generate();
-        setupWebUIAPIKey();
-
-        auto *preferences = Preferences::instance();
-        preferences->setWebUIApiKey(m_currentAPIKey);
-        preferences->apply();
-    }
-}
-
-void OptionsDialog::onBtnWebUIAPIKeyDeleteClicked()
-{
-    const QString title = tr("Delete API key");
-    const QString message = tr("Delete this API key? The current key will immediately stop working.");
-    const QMessageBox::StandardButton button = QMessageBox::question(
-        this, title, message, (QMessageBox::Yes | QMessageBox::No), QMessageBox::No);
-
-    if (button == QMessageBox::Yes)
-    {
-        m_currentAPIKey.clear();
-        setupWebUIAPIKey();
-
-        auto *preferences = Preferences::instance();
-        preferences->setWebUIApiKey(m_currentAPIKey);
-        preferences->apply();
-    }
-}
-
-void OptionsDialog::setupWebUIAPIKey()
-{
-    if (Utils::APIKey::isValid(m_currentAPIKey))
-    {
-        m_ui->textWebUIAPIKey->setText(maskAPIKey(m_currentAPIKey));
-        m_ui->textWebUIAPIKey->setEnabled(true);
-        m_ui->btnWebUIAPIKeyCopy->setEnabled(true);
-        m_ui->btnWebUIAPIKeyRotate->setToolTip(tr("Rotate API key"));
-        m_ui->btnWebUIAPIKeyDelete->setEnabled(true);
-    }
-    else
-    {
-        m_ui->textWebUIAPIKey->clear();
-        m_ui->textWebUIAPIKey->setEnabled(false);
-        m_ui->btnWebUIAPIKeyCopy->setEnabled(false);
-        m_ui->btnWebUIAPIKeyRotate->setToolTip(tr("Generate API key"));
-        m_ui->btnWebUIAPIKeyDelete->setEnabled(false);
-    }
-}
-#endif // DISABLE_WEBUI
-
-void OptionsDialog::initializeLanguageCombo()
-{
-    // List language files
-    const QStringList langFiles = QDir(u":/lang"_s).entryList({u"qbittorrent_*.qm"_s}, QDir::Files, QDir::Name);
-    for (const QString &langFile : langFiles)
-    {
-        const QString langCode = QStringView(langFile).sliced(12).chopped(3).toString(); // remove "qbittorrent_" and ".qm"
-        m_ui->comboLanguage->addItem(Utils::Misc::languageToLocalizedString(langCode), langCode);
-    }
-}
-
 void OptionsDialog::changePage(QListWidgetItem *current, QListWidgetItem *previous)
 {
     if (!current)
@@ -1712,11 +1168,6 @@ void OptionsDialog::saveOptions() const
     saveConnectionTabOptions();
     saveSpeedTabOptions();
     saveBittorrentTabOptions();
-    saveRSSTabOptions();
-    saveSearchTabOptions();
-#ifndef DISABLE_WEBUI
-    saveWebUITabOptions();
-#endif
     m_advancedSettings->saveAdvancedSettings();
 
     // Assume that user changed multiple settings
@@ -1862,18 +1313,6 @@ bool OptionsDialog::applySettings()
         m_ui->tabSelection->setCurrentRow(TAB_SPEED);
         return false;
     }
-#ifndef DISABLE_WEBUI
-    if (isWebUIEnabled() && !webUIAuthenticationOk())
-    {
-        m_ui->tabSelection->setCurrentRow(TAB_WEBUI);
-        return false;
-    }
-    if (!isAlternativeWebUIPathValid())
-    {
-        m_ui->tabSelection->setCurrentRow(TAB_WEBUI);
-        return false;
-    }
-#endif
 
     saveOptions();
     return true;
@@ -1918,7 +1357,6 @@ void OptionsDialog::adjustProxyOptions()
         m_ui->spinProxyPort->setEnabled(false);
 
         m_ui->checkProxyHostnameLookup->setEnabled(false);
-        m_ui->checkProxyRSS->setEnabled(false);
         m_ui->checkProxyMisc->setEnabled(false);
         m_ui->checkProxyBitTorrent->setEnabled(false);
         m_ui->checkProxyPeerConnections->setEnabled(false);
@@ -1938,7 +1376,6 @@ void OptionsDialog::adjustProxyOptions()
             m_ui->labelProxyTypeUnavailable->setVisible(true);
 
             m_ui->checkProxyHostnameLookup->setEnabled(false);
-            m_ui->checkProxyRSS->setEnabled(false);
             m_ui->checkProxyMisc->setEnabled(false);
         }
         else
@@ -1947,29 +1384,9 @@ void OptionsDialog::adjustProxyOptions()
             m_ui->labelProxyTypeUnavailable->setVisible(false);
 
             m_ui->checkProxyHostnameLookup->setEnabled(true);
-            m_ui->checkProxyRSS->setEnabled(true);
             m_ui->checkProxyMisc->setEnabled(true);
         }
     }
-}
-
-void OptionsDialog::changeSMTPEncryptionPortInfoLabel()
-{
-    const Net::SMTPEncryptionType encryptionType = m_ui->comboSMTPEncryption->currentData().value<Net::SMTPEncryptionType>();
-    int port = 0;
-    switch (encryptionType)
-    {
-    case Net::SMTPEncryptionType::None:
-        port = Net::SMTP_DEFAULT_PORT;
-        break;
-    case Net::SMTPEncryptionType::STARTTLS:
-        port = Net::SMTP_DEFAULT_PORT_STARTTLS;
-        break;
-    case Net::SMTPEncryptionType::SMTPS:
-        port = Net::SMTP_DEFAULT_PORT_SSL;
-        break;
-    }
-    m_ui->labelSMTPEncryptionPortInfo->setText(tr("Default port: %1").arg(QString::number(port)));
 }
 
 bool OptionsDialog::isSplashScreenDisabled() const
@@ -2064,210 +1481,11 @@ QString OptionsDialog::getProxyPassword() const
     return password;
 }
 
-// Locale Settings
-QString OptionsDialog::getLocale() const
-{
-    return m_ui->comboLanguage->itemData(m_ui->comboLanguage->currentIndex(), Qt::UserRole).toString();
-}
-
-void OptionsDialog::setLocale(const QString &localeStr)
-{
-    QString name;
-    if (localeStr.startsWith(u"eo", Qt::CaseInsensitive))
-    {
-        name = u"eo"_s;
-    }
-    else if (localeStr.startsWith(u"ltg", Qt::CaseInsensitive))
-    {
-        name = u"ltg"_s;
-    }
-    else
-    {
-        QLocale locale(localeStr);
-        if (locale.language() == QLocale::Uzbek)
-            name = u"uz@Latn"_s;
-        else if (locale.language() == QLocale::Azerbaijani)
-            name = u"az@latin"_s;
-        else if ((locale.language() == QLocale::Serbian) && localeStr.contains(u"latin", Qt::CaseInsensitive))
-            name = u"sr@latin"_s;
-        else
-            name = locale.name();
-    }
-    // Attempt to find exact match
-    int index = m_ui->comboLanguage->findData(name, Qt::UserRole);
-    if (index < 0)
-    {
-        //Attempt to find a language match without a country
-        const qsizetype pos = name.indexOf(u'_');
-        if (pos > -1)
-        {
-            const QString lang = name.first(pos);
-            index = m_ui->comboLanguage->findData(lang, Qt::UserRole);
-        }
-    }
-    if (index < 0)
-    {
-        // Unrecognized, use US English
-        index = m_ui->comboLanguage->findData(u"en"_s, Qt::UserRole);
-        Q_ASSERT(index >= 0);
-    }
-    m_ui->comboLanguage->setCurrentIndex(index);
-}
-
-void OptionsDialog::on_addWatchedFolderButton_clicked()
-{
-    Preferences *const pref = Preferences::instance();
-    const Path dir {QFileDialog::getExistingDirectory(
-                this, tr("Select folder to monitor"), pref->getScanDirsLastPath().parentPath().toString())};
-    if (dir.isEmpty())
-        return;
-
-    auto *dialog = new WatchedFolderOptionsDialog({}, this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(dialog, &QDialog::accepted, this, [this, dialog, dir, pref]()
-    {
-        try
-        {
-            auto *watchedFoldersModel = static_cast<WatchedFoldersModel *>(m_ui->scanFoldersView->model());
-            watchedFoldersModel->addFolder(dir, dialog->watchedFolderOptions());
-
-            pref->setScanDirsLastPath(dir);
-
-            for (int i = 0; i < watchedFoldersModel->columnCount(); ++i)
-                m_ui->scanFoldersView->resizeColumnToContents(i);
-
-            enableApplyButton();
-        }
-        catch (const RuntimeError &err)
-        {
-            QMessageBox::critical(this, tr("Adding entry failed"), err.message());
-        }
-    });
-
-    dialog->open();
-}
-
-void OptionsDialog::on_editWatchedFolderButton_clicked()
-{
-    const QModelIndex selected
-        = m_ui->scanFoldersView->selectionModel()->selectedIndexes().at(0);
-
-    editWatchedFolderOptions(selected);
-}
-
-void OptionsDialog::on_removeWatchedFolderButton_clicked()
-{
-    const QModelIndexList selected
-        = m_ui->scanFoldersView->selectionModel()->selectedIndexes();
-
-    for (const QModelIndex &index : selected)
-        m_ui->scanFoldersView->model()->removeRow(index.row());
-}
-
-void OptionsDialog::handleWatchedFolderViewSelectionChanged()
-{
-    const QModelIndexList selectedIndexes = m_ui->scanFoldersView->selectionModel()->selectedIndexes();
-    m_ui->removeWatchedFolderButton->setEnabled(!selectedIndexes.isEmpty());
-    m_ui->editWatchedFolderButton->setEnabled(selectedIndexes.count() == 1);
-}
-
-void OptionsDialog::editWatchedFolderOptions(const QModelIndex &index)
-{
-    if (!index.isValid())
-        return;
-
-    auto *watchedFoldersModel = static_cast<WatchedFoldersModel *>(m_ui->scanFoldersView->model());
-    auto *dialog = new WatchedFolderOptionsDialog(watchedFoldersModel->folderOptions(index.row()), this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(dialog, &QDialog::accepted, this, [this, dialog, index, watchedFoldersModel]()
-    {
-        if (index.isValid())
-        {
-            // The index could be invalidated while the dialog was displayed,
-            // for example, if you deleted the folder using the Web API.
-            watchedFoldersModel->setFolderOptions(index.row(), dialog->watchedFolderOptions());
-            enableApplyButton();
-        }
-    });
-
-    dialog->open();
-}
-
 // Return Filter object to apply to BT session
 Path OptionsDialog::getFilter() const
 {
     return m_ui->textFilterPath->selectedPath();
 }
-
-#ifndef DISABLE_WEBUI
-void OptionsDialog::webUIHttpsCertChanged(const Path &path)
-{
-    const auto readResult = Utils::IO::readFile(path, Utils::Net::MAX_SSL_FILE_SIZE);
-    const bool isCertValid = Utils::Net::isSSLCertificatesValid(readResult.value_or(QByteArray()));
-
-    m_ui->textWebUIHttpsCert->setSelectedPath(path);
-    m_ui->lblSslCertStatus->setPixmap(UIThemeManager::instance()->getScaledPixmap(
-        (isCertValid ? u"security-high"_s : u"security-low"_s), 24));
-}
-
-void OptionsDialog::webUIHttpsKeyChanged(const Path &path)
-{
-    const auto readResult = Utils::IO::readFile(path, Utils::Net::MAX_SSL_FILE_SIZE);
-    const bool isKeyValid = !Utils::SSLKey::load(readResult.value_or(QByteArray())).isNull();
-
-    m_ui->textWebUIHttpsKey->setSelectedPath(path);
-    m_ui->lblSslKeyStatus->setPixmap(UIThemeManager::instance()->getScaledPixmap(
-        (isKeyValid ? u"security-high"_s : u"security-low"_s), 24));
-}
-
-bool OptionsDialog::isWebUIEnabled() const
-{
-    return m_ui->checkWebUI->isChecked();
-}
-
-QString OptionsDialog::webUIUsername() const
-{
-    return m_ui->textWebUIUsername->text();
-}
-
-QString OptionsDialog::webUIPassword() const
-{
-    return m_ui->textWebUIPassword->text();
-}
-
-bool OptionsDialog::webUIAuthenticationOk()
-{
-    const QString username = webUIUsername();
-    if (!isValidWebUIUsernameLength(username))
-    {
-        QMessageBox::warning(this, tr("Length Error"), tr("The WebUI username must be at least 3 characters long."));
-        return false;
-    }
-    if (!isValidWebUIUsernameCharacterSet(username))
-    {
-        QMessageBox::warning(this, tr("Character Error"), tr("The WebUI username must not contain a colon."));
-        return false;
-    }
-
-    const bool dontChangePassword = webUIPassword().isEmpty() && !Preferences::instance()->getWebUIPassword().isEmpty();
-    if (!isValidWebUIPasswordLength(webUIPassword()) && !dontChangePassword)
-    {
-        QMessageBox::warning(this, tr("Length Error"), tr("The WebUI password must be at least 6 characters long."));
-        return false;
-    }
-    return true;
-}
-
-bool OptionsDialog::isAlternativeWebUIPathValid()
-{
-    if (m_ui->groupAltWebUI->isChecked() && m_ui->textWebUIRootFolder->selectedPath().isEmpty())
-    {
-        QMessageBox::warning(this, tr("Location Error"), tr("The alternative WebUI files location cannot be blank."));
-        return false;
-    }
-    return true;
-}
-#endif
 
 void OptionsDialog::showConnectionTab()
 {
@@ -2282,16 +1500,8 @@ void OptionsDialog::showSpeedWidgetSetting()
 
 void OptionsDialog::showRSSTab()
 {
-    m_ui->tabSelection->setCurrentRow(TAB_RSS);
+    // Remove it together with the RSS reader
 }
-
-#ifndef DISABLE_WEBUI
-void OptionsDialog::on_registerDNSBtn_clicked()
-{
-    const auto service = static_cast<DNS::Service>(m_ui->comboDNSService->currentIndex());
-    QDesktopServices::openUrl(Net::DNSUpdater::getRegistrationUrl(service));
-}
-#endif
 
 void OptionsDialog::on_IpFilterRefreshBtn_clicked()
 {
@@ -2330,14 +1540,6 @@ bool OptionsDialog::schedTimesOk()
 void OptionsDialog::on_banListButton_clicked()
 {
     auto *dialog = new BanListOptionsDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    connect(dialog, &QDialog::accepted, this, &OptionsDialog::enableApplyButton);
-    dialog->open();
-}
-
-void OptionsDialog::on_IPSubnetWhitelistButton_clicked()
-{
-    auto *dialog = new IPSubnetWhitelistOptionsDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::accepted, this, &OptionsDialog::enableApplyButton);
     dialog->open();

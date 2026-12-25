@@ -9,7 +9,6 @@ qt_wrap_ui(UI_HEADERS
     banlistoptionsdialog.ui
     deletionconfirmationdialog.ui
     downloadfromurldialog.ui
-    ipsubnetwhitelistoptionsdialog.ui
     mainwindow.ui
     optionsdialog.ui
     previewselectdialog.ui
@@ -27,7 +26,6 @@ qt_wrap_ui(UI_HEADERS
     trackerentriesdialog.ui
     trackersadditiondialog.ui
     uithemedialog.ui
-    watchedfolderoptionsdialog.ui
 )
 
 add_library(qbt_gui STATIC
@@ -51,7 +49,6 @@ add_library(qbt_gui STATIC
     guiaddtorrentmanager.h
     guiapplicationcomponent.h
     interfaces/iguiapplication.h
-    ipsubnetwhitelistoptionsdialog.h
     lineedit.h
     mainwindow.h
     optionsdialog.h
@@ -122,8 +119,6 @@ add_library(qbt_gui STATIC
     uithemesource.h
     utils.h
     utils/keysequence.h
-    watchedfolderoptionsdialog.h
-    watchedfoldersmodel.h
     windowstate.h
 
     # sources
@@ -141,7 +136,6 @@ add_library(qbt_gui STATIC
     fspathedit.cpp
     fspathedit_p.cpp
     guiaddtorrentmanager.cpp
-    ipsubnetwhitelistoptionsdialog.cpp
     lineedit.cpp
     mainwindow.cpp
     optionsdialog.cpp
@@ -210,8 +204,6 @@ add_library(qbt_gui STATIC
     uithemesource.cpp
     utils.cpp
     utils/keysequence.cpp
-    watchedfolderoptionsdialog.cpp
-    watchedfoldersmodel.cpp
 
     # generated .ui headers
     ${UI_HEADERS}

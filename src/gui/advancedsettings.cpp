@@ -110,7 +110,6 @@ namespace
         ENABLE_MARK_OF_THE_WEB,
 #endif // Q_OS_MACOS || Q_OS_WIN
         IGNORE_SSL_ERRORS,
-        PYTHON_EXECUTABLE_PATH,
         START_SESSION_PAUSED,
         SESSION_SHUTDOWN_TIMEOUT,
 
@@ -181,16 +180,6 @@ namespace
         DHT_BOOTSTRAP_NODES,
 #if LIBTORRENT_VERSION_NUM >= 20100
         WEBTORRENT_STUN_SERVER,
-#endif
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-        I2P_INBOUND_QUANTITY,
-        I2P_OUTBOUND_QUANTITY,
-        I2P_INBOUND_LENGTH,
-        I2P_OUTBOUND_LENGTH,
-#if LIBTORRENT_VERSION_NUM >= 20012
-        I2P_INBOUND_LENGTH_VARIANCE,
-        I2P_OUTBOUND_LENGTH_VARIANCE,
-#endif // LIBTORRENT_VERSION_NUM >= 20012
 #endif
 
         ROW_COUNT
@@ -374,8 +363,6 @@ void AdvancedSettings::saveAdvancedSettings() const
 #endif // Q_OS_MACOS || Q_OS_WIN
     // Ignore SSL errors
     pref->setIgnoreSSLErrors(m_checkBoxIgnoreSSLErrors.isChecked());
-    // Python executable path
-    pref->setPythonExecutablePath(m_pythonExecutablePath.selectedPath());
     // Start session paused
     session->setStartPaused(m_checkBoxStartSessionPaused.isChecked());
     // Session shutdown timeout
@@ -405,17 +392,6 @@ void AdvancedSettings::saveAdvancedSettings() const
 #if LIBTORRENT_VERSION_NUM >= 20100
     // STUN server for WebTorrent NAT traversal
     session->setWebTorrentSTUNServer(m_lineEditWebTorrentSTUNServer.text());
-#endif
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    // I2P session options
-    session->setI2PInboundQuantity(m_spinBoxI2PInboundQuantity.value());
-    session->setI2POutboundQuantity(m_spinBoxI2POutboundQuantity.value());
-    session->setI2PInboundLength(m_spinBoxI2PInboundLength.value());
-    session->setI2POutboundLength(m_spinBoxI2POutboundLength.value());
-#if LIBTORRENT_VERSION_NUM >= 20012
-    session->setI2PInboundLengthVariance(m_spinBoxI2PInboundLengthVariance.value());
-    session->setI2POutboundLengthVariance(m_spinBoxI2POutboundLengthVariance.value());
-#endif // LIBTORRENT_VERSION_NUM >= 20012
 #endif
 
     session->setTorrentContentRemoveOption(m_comboBoxTorrentContentRemoveOption.currentData().value<BitTorrent::TorrentContentRemoveOption>());
@@ -946,14 +922,8 @@ void AdvancedSettings::loadAdvancedSettings()
 #endif // Q_OS_MACOS || Q_OS_WIN
     // Ignore SSL errors
     m_checkBoxIgnoreSSLErrors.setChecked(pref->isIgnoreSSLErrors());
-    m_checkBoxIgnoreSSLErrors.setToolTip(tr("Affects certificate validation and non-torrent protocol activities (e.g. RSS feeds, program updates, torrent files, geoip db, etc)"));
+    m_checkBoxIgnoreSSLErrors.setToolTip(tr("Affects certificate validation and non-torrent protocol activities (e.g. torrent files, geoip db, etc)"));
     addRow(IGNORE_SSL_ERRORS, tr("Ignore SSL errors"), &m_checkBoxIgnoreSSLErrors);
-    // Python executable path
-    m_pythonExecutablePath.setMode(FileSystemPathEdit::Mode::FileOpen);
-    m_pythonExecutablePath.setDialogCaption(tr("Select Python Executable"));
-    m_pythonExecutablePath.setPlaceholder(tr("(Auto detect if empty)"));
-    m_pythonExecutablePath.setSelectedPath(pref->getPythonExecutablePath());
-    addRow(PYTHON_EXECUTABLE_PATH, tr("Python executable path (may require restart)"), &m_pythonExecutablePath);
     // Start session paused
     m_checkBoxStartSessionPaused.setChecked(session->isStartPaused());
     addRow(START_SESSION_PAUSED, tr("Start BitTorrent session in paused state"), &m_checkBoxStartSessionPaused);
@@ -1044,41 +1014,6 @@ void AdvancedSettings::loadAdvancedSettings()
     addRow(WEBTORRENT_STUN_SERVER, (tr("STUN server for WebTorrent NAT traversal") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#webtorrent_stun_server", u"(?)"))
         , &m_lineEditWebTorrentSTUNServer);
 #endif
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    // I2P session options
-    m_spinBoxI2PInboundQuantity.setMinimum(1);
-    m_spinBoxI2PInboundQuantity.setMaximum(16);
-    m_spinBoxI2PInboundQuantity.setValue(session->I2PInboundQuantity());
-    addRow(I2P_INBOUND_QUANTITY, (tr("I2P inbound quantity") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_inbound_quantity", u"(?)"))
-        , &m_spinBoxI2PInboundQuantity);
-    m_spinBoxI2POutboundQuantity.setMinimum(1);
-    m_spinBoxI2POutboundQuantity.setMaximum(16);
-    m_spinBoxI2POutboundQuantity.setValue(session->I2POutboundQuantity());
-    addRow(I2P_OUTBOUND_QUANTITY, (tr("I2P outbound quantity") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_outbound_quantity", u"(?)"))
-        , &m_spinBoxI2POutboundQuantity);
-    m_spinBoxI2PInboundLength.setMinimum(0);
-    m_spinBoxI2PInboundLength.setMaximum(7);
-    m_spinBoxI2PInboundLength.setValue(session->I2PInboundLength());
-    addRow(I2P_INBOUND_LENGTH, (tr("I2P inbound length") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_inbound_length", u"(?)"))
-        , &m_spinBoxI2PInboundLength);
-    m_spinBoxI2POutboundLength.setMinimum(0);
-    m_spinBoxI2POutboundLength.setMaximum(7);
-    m_spinBoxI2POutboundLength.setValue(session->I2POutboundLength());
-    addRow(I2P_OUTBOUND_LENGTH, (tr("I2P outbound length") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_outbound_length", u"(?)"))
-        , &m_spinBoxI2POutboundLength);
-#if LIBTORRENT_VERSION_NUM >= 20012
-    m_spinBoxI2PInboundLengthVariance.setMinimum(-7);
-    m_spinBoxI2PInboundLengthVariance.setMaximum(7);
-    m_spinBoxI2PInboundLengthVariance.setValue(session->I2PInboundLengthVariance());
-    addRow(I2P_INBOUND_LENGTH_VARIANCE, (tr("I2P inbound length variance") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_inbound_length_variance", u"(?)"))
-           , &m_spinBoxI2PInboundLengthVariance);
-    m_spinBoxI2POutboundLengthVariance.setMinimum(-7);
-    m_spinBoxI2POutboundLengthVariance.setMaximum(7);
-    m_spinBoxI2POutboundLengthVariance.setValue(session->I2POutboundLengthVariance());
-    addRow(I2P_OUTBOUND_LENGTH_VARIANCE, (tr("I2P outbound length variance") + u' ' + makeLink(u"https://www.libtorrent.org/reference-Settings.html#i2p_outbound_length_variance", u"(?)"))
-           , &m_spinBoxI2POutboundLengthVariance);
-#endif // LIBTORRENT_VERSION_NUM >= 20012
-#endif
 }
 
 template <typename T>
@@ -1091,9 +1026,7 @@ void AdvancedSettings::addRow(const int row, const QString &text, T *widget)
     setCellWidget(row, PROPERTY, label);
     setCellWidget(row, VALUE, widget);
 
-    if constexpr (std::is_same_v<T, FileSystemPathLineEdit>)
-        connect(widget, &FileSystemPathEdit::selectedPathChanged, this, &AdvancedSettings::settingsChanged);
-    else if constexpr (std::is_same_v<T, QCheckBox>)
+    if constexpr (std::is_same_v<T, QCheckBox>)
     {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
         connect(widget, &QCheckBox::checkStateChanged, this, &AdvancedSettings::settingsChanged);
