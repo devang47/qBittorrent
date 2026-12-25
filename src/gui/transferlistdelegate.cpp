@@ -31,11 +31,13 @@
 
 #include <algorithm>
 
+#include <QCache>
 #include <QFontMetrics>
 #include <QHeaderView>
 #include <QIcon>
 #include <QModelIndex>
 #include <QPainter>
+#include <QStaticText>
 #include <QTreeView>
 
 #include "base/global.h"
@@ -66,13 +68,46 @@ namespace
         return font;
     }
 
+    struct TextKey
+    {
+        QString text;
+        QFont font;
+        int width;
+        Qt::TextElideMode elideMode;
+
+        bool operator==(const TextKey &other) const = default;
+    };
+
+    size_t qHash(const TextKey &key, const size_t seed = 0)
+    {
+        return qHashMulti(seed, key.text, key.font, key.width);
+    }
+
     void drawText(QPainter *painter, const QRect &rect, const QString &text, const QFont &font, const QColor &color
             , const QStyleOptionViewItem &option, const Qt::Alignment alignment = (Qt::AlignLeft | Qt::AlignVCenter))
     {
+        // Text layout is the slowest part of painting while most of the texts are the same every time.
+        // Never deleted since the texts use fonts that don't exist anymore when static objects are destroyed
+        static auto *const cache = new QCache<TextKey, QStaticText>(500);
+
         painter->setFont(font);
         painter->setPen(color);
-        painter->drawText(rect, (QStyle::visualAlignment(option.direction, alignment) | Qt::TextSingleLine)
-                , painter->fontMetrics().elidedText(text, option.textElideMode, rect.width()));
+
+        const TextKey key {text, font, rect.width(), option.textElideMode};
+        QStaticText *staticText = cache->object(key);
+        if (!staticText)
+        {
+            const QString singleLineText = QString(text).replace(u'\n', u' ');
+            staticText = new QStaticText(painter->fontMetrics().elidedText(singleLineText, option.textElideMode, rect.width()));
+            staticText->setTextFormat(Qt::PlainText);
+            staticText->prepare(painter->transform(), font);
+            cache->insert(key, staticText);
+        }
+
+        const QSizeF size = staticText->size();
+        const bool isRightAligned = QStyle::visualAlignment(option.direction, alignment).testFlag(Qt::AlignRight);
+        painter->drawStaticText(QPointF((rect.x() + (isRightAligned ? (rect.width() - size.width()) : 0))
+                , (rect.y() + ((rect.height() - size.height()) / 2))), *staticText);
     }
 
     // Paints the part of the row background that belongs to the given cell.
