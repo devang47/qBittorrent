@@ -31,7 +31,8 @@
 #include <QStatusBar>
 
 class QLabel;
-class QPushButton;
+
+class StatusBarButton;
 
 namespace BitTorrent
 {
@@ -60,6 +61,11 @@ private slots:
     void optionsSaved();
 
 private:
+    void changeEvent(QEvent *event) override;
+#ifdef Q_OS_MACOS
+    void paintEvent(QPaintEvent *event) override;
+#endif
+
     void updateConnectionStatus();
     void updateDHTNodesNumber();
     void updateFreeDiskSpaceLabel(qint64 value);
@@ -67,15 +73,13 @@ private:
     void updateExternalAddressesLabel();
     void updateExternalAddressesVisibility();
     void updateSpeedLabels();
+    void updateLabelsPalette();
 
-    QPushButton *m_dlSpeedLbl = nullptr;
-    QPushButton *m_upSpeedLbl = nullptr;
+    StatusBarButton *m_dlSpeedLbl = nullptr;
+    StatusBarButton *m_upSpeedLbl = nullptr;
     QLabel *m_freeDiskSpaceLbl = nullptr;
-    QWidget *m_freeDiskSpaceSeparator = nullptr;
     QLabel *m_lastExternalIPsLbl = nullptr;
-    QWidget *m_lastExternalIPsSeparator = nullptr;
     QLabel *m_DHTLbl = nullptr;
-    QWidget *m_DHTSeparator = nullptr;
-    QPushButton *m_connecStatusLblIcon = nullptr;
-    QPushButton *m_altSpeedsBtn = nullptr;
+    StatusBarButton *m_connecStatusLblIcon = nullptr;
+    StatusBarButton *m_altSpeedsBtn = nullptr;
 };

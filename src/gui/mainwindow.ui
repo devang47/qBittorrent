@@ -16,15 +16,18 @@
   <widget class="QWidget" name="centralWidget">
    <layout class="QVBoxLayout" name="centralWidgetLayout">
     <property name="leftMargin">
-     <number>7</number>
+     <number>0</number>
     </property>
     <property name="topMargin">
-     <number>3</number>
+     <number>0</number>
     </property>
     <property name="rightMargin">
-     <number>5</number>
+     <number>0</number>
     </property>
     <property name="bottomMargin">
+     <number>0</number>
+    </property>
+    <property name="spacing">
      <number>0</number>
     </property>
    </layout>
@@ -59,9 +62,7 @@
      <string>&amp;Help</string>
     </property>
     <addaction name="actionDocumentation"/>
-    <addaction name="actionCheckForUpdates"/>
     <addaction name="separator"/>
-    <addaction name="actionDonateMoney"/>
     <addaction name="actionAbout"/>
    </widget>
    <widget class="QMenu" name="menuOptions">
@@ -149,6 +150,12 @@
    <property name="toolButtonStyle">
     <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
    </property>
+   <property name="iconSize">
+    <size>
+     <width>17</width>
+     <height>17</height>
+    </size>
+   </property>
    <property name="floatable">
     <bool>false</bool>
    </property>
@@ -165,15 +172,6 @@
    <addaction name="actionStart"/>
    <addaction name="actionStop"/>
    <addaction name="actionOpenDestinationFolder"/>
-   <addaction name="actionTopQueuePos"/>
-   <addaction name="actionIncreaseQueuePos"/>
-   <addaction name="actionDecreaseQueuePos"/>
-   <addaction name="actionBottomQueuePos"/>
-   <addaction name="separator"/>
-   <addaction name="actionCreateTorrent"/>
-   <addaction name="separator"/>
-   <addaction name="actionOptions"/>
-   <addaction name="actionLock"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
   <action name="actionOpen">
@@ -367,14 +365,6 @@
     <string notr="true">Ctrl+L</string>
    </property>
   </action>
-  <action name="actionDonateMoney">
-   <property name="text">
-    <string>Do&amp;nate!</string>
-   </property>
-   <property name="toolTip">
-    <string>If you like qBittorrent, please donate!</string>
-   </property>
-  </action>
   <action name="actionAutoExit">
    <property name="checkable">
     <bool>true</bool>
@@ -436,14 +426,6 @@
   <action name="actionStatistics">
    <property name="text">
     <string>&amp;Statistics</string>
-   </property>
-  </action>
-  <action name="actionCheckForUpdates">
-   <property name="text">
-    <string>Check for Updates</string>
-   </property>
-   <property name="toolTip">
-    <string>Check for Program Updates</string>
    </property>
   </action>
   <action name="actionManageCookies">

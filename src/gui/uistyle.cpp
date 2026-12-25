@@ -71,6 +71,11 @@ QColor UIStyle::hover(const QPalette &palette)
     return textWithAlpha(palette, 10, 14);
 }
 
+QColor UIStyle::field(const QPalette &palette)
+{
+    return textWithAlpha(palette, 15, 22);
+}
+
 QColor UIStyle::track(const QPalette &palette)
 {
     return textWithAlpha(palette, 28, 38);

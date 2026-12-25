@@ -46,6 +46,7 @@ namespace UIStyle
     QColor secondaryText(const QPalette &palette);
     QColor selection(const QPalette &palette);
     QColor hover(const QPalette &palette);
+    QColor field(const QPalette &palette); // background of search fields
     QColor track(const QPalette &palette); // unfilled part of progress and pieces bars
     QColor separator(const QPalette &palette);
 

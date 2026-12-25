@@ -36,6 +36,7 @@ class QMenu;
 class QPixmap;
 class QSize;
 class QString;
+class QWidget;
 
 namespace MacUtils
 {
@@ -54,4 +55,8 @@ namespace MacUtils
     void setBadgeLabelText(const QString &text);
 
     void setupWindowMenu(QMenu *windowMenu);
+
+    // Makes the title bar as tall as the toolbar that is placed in it and hides the title
+    void setTitleBarHostsToolBar(const QWidget *window, bool value);
+    void performTitleBarDoubleClickAction(const QWidget *window);
 }

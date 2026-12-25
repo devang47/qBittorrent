@@ -39,6 +39,7 @@
 #include <QPixmap>
 #include <QSize>
 #include <QString>
+#include <QWidget>
 
 #include "base/logger.h"
 #include "base/path.h"
@@ -251,6 +252,37 @@ namespace MacUtils
             // Set it as the Window menu for the application
             // macOS will automatically populate it with the remaining standard window operations
             [NSApp setWindowsMenu:nsWindowMenu];
+        }
+    }
+
+    void setTitleBarHostsToolBar(const QWidget *window, const bool value)
+    {
+        @autoreleasepool
+        {
+            NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+            if (!nsWindow.toolbar)
+            {
+                // An empty toolbar is the supported way to get a taller title bar with centered window buttons
+                nsWindow.toolbar = [[[NSToolbar alloc] initWithIdentifier:@"MainWindow"] autorelease];
+                nsWindow.toolbarStyle = NSWindowToolbarStyleUnified;
+                nsWindow.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+            }
+            nsWindow.toolbar.visible = value;
+            nsWindow.titleVisibility = value ? NSWindowTitleHidden : NSWindowTitleVisible;
+        }
+    }
+
+    void performTitleBarDoubleClickAction(const QWidget *window)
+    {
+        @autoreleasepool
+        {
+            NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+            // System Settings > Desktop & Dock
+            NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+            if ([action isEqualToString:@"Minimize"])
+                [nsWindow performMiniaturize:nil];
+            else if (![action isEqualToString:@"None"])
+                [nsWindow performZoom:nil];
         }
     }
 }

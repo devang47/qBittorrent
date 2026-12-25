@@ -31,13 +31,90 @@
 #include <QTabBar>
 
 #ifdef Q_OS_MACOS
+#include <QFontMetrics>
+#include <QPainter>
 #include <QPaintEvent>
 #include <QStyle>
+
+#include "uistyle.h"
+
+namespace
+{
+    // Segmented control, the same as the one of the details pane
+    class SegmentedTabBar final : public QTabBar
+    {
+    public:
+        explicit SegmentedTabBar(QWidget *parent)
+            : QTabBar(parent)
+        {
+            setDrawBase(false);
+            setExpanding(false);
+            setAttribute(Qt::WA_Hover);
+        }
+
+    private:
+        static constexpr int LEFT_MARGIN = 12; // belongs to the first tab
+        static constexpr int MARGIN = 8;
+        static constexpr int PADDING = 2;
+
+        QSize tabSizeHint(const int index) const override
+        {
+            const int leftMargin = (index == 0) ? LEFT_MARGIN : 0;
+            return {(leftMargin + fontMetrics().horizontalAdvance(tabText(index)) + 24), (fontMetrics().height() + 8 + (2 * MARGIN))};
+        }
+
+        QSize minimumTabSizeHint(const int index) const override
+        {
+            return tabSizeHint(index);
+        }
+
+        void paintEvent([[maybe_unused]] QPaintEvent *event) override
+        {
+            const auto segmentRect = [this](const int index)
+            {
+                return QRectF(tabRect(index)).adjusted(((index == 0) ? LEFT_MARGIN : 0), MARGIN, 0, -MARGIN);
+            };
+            const qreal radius = UIStyle::ROW_RADIUS;
+            const bool isDark = palette().color(QPalette::Base).lightness() < 127;
+
+            QPainter painter {this};
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(UIStyle::field(palette()));
+            painter.drawRoundedRect((segmentRect(0) | segmentRect(count() - 1)), radius, radius);
+
+            const int hoveredIndex = underMouse() ? tabAt(mapFromGlobal(QCursor::pos())) : -1;
+            for (int i = 0; i < count(); ++i)
+            {
+                const QRectF rect = segmentRect(i).adjusted(PADDING, PADDING, -PADDING, -PADDING);
+                if (i == currentIndex())
+                {
+                    painter.setPen(hasFocus() ? QPen(palette().color(QPalette::Accent), 2) : QPen(Qt::NoPen));
+                    painter.setBrush(isDark ? QColor(0x5a, 0x5a, 0x60) : palette().color(QPalette::Base));
+                }
+                else
+                {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush((i == hoveredIndex) ? UIStyle::hover(palette()) : QColor(Qt::transparent));
+                }
+                painter.drawRoundedRect(rect, (radius - PADDING), (radius - PADDING));
+                painter.setPen(palette().color(QPalette::Text));
+                painter.drawText(rect, (Qt::AlignCenter | Qt::TextShowMnemonic), tabText(i));
+            }
+        }
+    };
+}
 #endif
 
 HidableTabWidget::HidableTabWidget(QWidget *parent)
     : QTabWidget(parent)
 {
+#ifdef Q_OS_MACOS
+    setTabBar(new SegmentedTabBar(this));
+    // Let the pages reach the window edges
+    setDocumentMode(true);
+#endif
+
     // Skip single tab in keyboard navigation (no point navigating to it)
     tabBar()->setFocusPolicy(Qt::NoFocus);
 }

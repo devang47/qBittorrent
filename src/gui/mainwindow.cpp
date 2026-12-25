@@ -39,7 +39,6 @@
 #include <QActionGroup>
 #include <QClipboard>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -49,13 +48,18 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QProcess>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QString>
+#include <QTabBar>
 #include <QTimer>
+#include <QToolButton>
+#include <QWindow>
 
 #ifdef Q_OS_WIN
 #include <QCryptographicHash>
@@ -101,6 +105,7 @@
 #include "transferlistmodel.h"
 #include "transferlistwidget.h"
 #include "ui_mainwindow.h"
+#include "uistyle.h"
 #include "uithememanager.h"
 #include "utils.h"
 #include "utils/keysequence.h"
@@ -113,9 +118,6 @@
 #include "macosdockbadge/badger.h"
 #include "macosstatusitem/statusitem.h"
 #include "macutilities.h"
-#endif
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-#include "programupdater.h"
 #endif
 
 using namespace std::chrono_literals;
@@ -136,7 +138,96 @@ namespace
     const QByteArray PYTHON_INSTALLER_SHA2_256 = QByteArrayLiteral("f4a7df6ab4fa375cd7296127ff6b9a14fbd1313f51864ce020185deba10144fa");
 #endif
 #endif // Q_OS_WIN
+
+#ifdef Q_OS_MACOS
+    const int TITLE_BAR_HEIGHT = 52;
+    const int WINDOW_BUTTONS_WIDTH = 84;
+
+    // Draws a single line instead of the grip. The grab area remains wider than that
+    class SplitterHandle final : public QSplitterHandle
+    {
+    public:
+        using QSplitterHandle::QSplitterHandle;
+
+    private:
+        void paintEvent([[maybe_unused]] QPaintEvent *event) override
+        {
+            if (splitter()->handleWidth() > 0)
+                QPainter(this).fillRect(contentsRect(), UIStyle::separator(palette()));
+        }
+    };
+
+    class Splitter final : public QSplitter
+    {
+    public:
+        Splitter(const Qt::Orientation orientation, const int handleWidth, QWidget *parent)
+            : QSplitter(orientation, parent)
+        {
+            setHandleWidth(handleWidth);
+        }
+
+    private:
+        QSplitterHandle *createHandle() override
+        {
+            return new SplitterHandle(orientation(), this);
+        }
+    };
+
+    class ToolBarSeparator final : public QWidget
+    {
+    public:
+        explicit ToolBarSeparator(QWidget *parent)
+            : QWidget(parent)
+        {
+            setFixedSize(13, 18);
+        }
+
+    private:
+        void paintEvent([[maybe_unused]] QPaintEvent *event) override
+        {
+            QPainter painter {this};
+            painter.fillRect((width() / 2), 0, 1, height(), UIStyle::separator(palette()));
+        }
+    };
+#endif // Q_OS_MACOS
 }
+
+#ifdef Q_OS_MACOS
+// Lies behind the toolbar and continues the sidebar up to the top of the window
+class TitleBarBackground final : public QWidget
+{
+public:
+    explicit TitleBarBackground(QWidget *parent)
+        : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    void setSidebar(const QWidget *sidebar)
+    {
+        m_sidebar = sidebar;
+        update();
+    }
+
+private:
+    void paintEvent([[maybe_unused]] QPaintEvent *event) override
+    {
+        const QColor separatorColor = UIStyle::separator(palette());
+        const int sidebarWidth = m_sidebar ? m_sidebar->width() : 0;
+
+        QPainter painter {this};
+        painter.fillRect(rect(), palette().color(QPalette::Window));
+        if (sidebarWidth > 0)
+        {
+            painter.fillRect(0, 0, sidebarWidth, height(), m_sidebar->palette().color(QPalette::Window));
+            painter.fillRect((sidebarWidth - 1), 0, 1, height(), separatorColor);
+        }
+        painter.fillRect(sidebarWidth, (height() - 1), (width() - sidebarWidth), 1, separatorColor);
+    }
+
+    QPointer<const QWidget> m_sidebar;
+};
+#endif // Q_OS_MACOS
 
 MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, const QString &titleSuffix)
     : GUIApplicationComponent(app)
@@ -185,7 +276,6 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_ui->actionBottomQueuePos->setIcon(UIThemeManager::instance()->getIcon(u"go-bottom"_s));
     m_ui->actionDelete->setIcon(UIThemeManager::instance()->getIcon(u"list-remove"_s));
     m_ui->actionDocumentation->setIcon(UIThemeManager::instance()->getIcon(u"help-contents"_s));
-    m_ui->actionDonateMoney->setIcon(UIThemeManager::instance()->getIcon(u"wallet-open"_s));
     m_ui->actionExit->setIcon(UIThemeManager::instance()->getIcon(u"application-exit"_s));
     m_ui->actionLock->setIcon(UIThemeManager::instance()->getIcon(u"object-locked"_s));
     m_ui->actionOptions->setIcon(UIThemeManager::instance()->getIcon(u"configure"_s, u"preferences-system"_s));
@@ -197,7 +287,6 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_ui->actionManageCookies->setIcon(UIThemeManager::instance()->getIcon(u"browser-cookies"_s, u"preferences-web-browser-cookies"_s));
     m_ui->actionManagePlugins->setIcon(UIThemeManager::instance()->getIcon(u"plugins"_s));
     m_ui->menuLog->setIcon(UIThemeManager::instance()->getIcon(u"help-contents"_s));
-    m_ui->actionCheckForUpdates->setIcon(UIThemeManager::instance()->getIcon(u"view-refresh"_s));
     m_ui->actionOpenDestinationFolder->setIcon(UIThemeManager::instance()->getIcon(u"directory"_s, u"folder"_s));
 
     m_ui->actionPauseSession->setVisible(!BitTorrent::Session::instance()->isPaused());
@@ -217,10 +306,10 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         refreshTrayIconTooltip();
     });
 
-    auto *lockMenu = new QMenu(m_ui->menuView);
+    // Not a menu of `actionLock`: a native menu item that has a submenu cannot be triggered
+    QMenu *lockMenu = m_ui->menuView->addMenu(tr("UI lock password"));
     lockMenu->addAction(tr("&Set Password"), this, &MainWindow::defineUILockPassword);
     lockMenu->addAction(tr("&Clear Password"), this, &MainWindow::clearUILockPassword);
-    m_ui->actionLock->setMenu(lockMenu);
 
     updateAltSpeedsBtn(BitTorrent::Session::instance()->isAltGlobalSpeedLimitEnabled());
 
@@ -230,39 +319,65 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_tabs = new HidableTabWidget(this);
     connect(m_tabs.data(), &QTabWidget::currentChanged, this, &MainWindow::tabChanged);
 
+#ifdef Q_OS_MACOS
+    m_splitter = new Splitter(Qt::Horizontal, 0, this); // the sidebar draws the line
+    auto *hSplitter = new Splitter(Qt::Vertical, 1, this);
+#else
     m_splitter = new QSplitter(Qt::Horizontal, this);
-
     auto *hSplitter = new QSplitter(Qt::Vertical, this);
+#endif
     hSplitter->setChildrenCollapsible(false);
     hSplitter->setFrameShape(QFrame::NoFrame);
 
-    // Torrent filter
-    auto *columnFilterSpacer = new QWidget;
-    columnFilterSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+#ifdef Q_OS_MACOS
+    if (!isRightToLeft())
+    {
+        // Place the toolbar in the title bar, beside the window buttons
+        setWindowFlag(Qt::ExpandedClientAreaHint);
+        setWindowFlag(Qt::NoTitleBarBackgroundHint);
+        setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+        m_ui->toolBar->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+        m_ui->toolBar->setContentsMargins(0, 0, 10, 0);
+        m_ui->toolBar->installEventFilter(this);
+        m_tabs->tabBar()->installEventFilter(this);
 
-    m_columnFilterEdit = new LineEdit;
-    m_columnFilterEdit->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_columnFilterEdit->setFixedWidth(200);
-    m_columnFilterEdit->setPlaceholderText(tr("Filter torrents..."));
-    m_columnFilterEdit->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    connect(m_columnFilterEdit, &QWidget::customContextMenuRequested, this, &MainWindow::showFilterContextMenu);
+        // Also keeps the height of the toolbar, `QToolBar` resets its own minimum size
+        m_titleBarInset = new QWidget(this);
+        m_titleBarInset->setFixedHeight(TITLE_BAR_HEIGHT - 2);
+        m_ui->toolBar->insertWidget(m_ui->actionOpen, m_titleBarInset);
+        m_titleBarBackground = new TitleBarBackground(m_ui->toolBar);
+        m_titleBarBackground->lower();
+    }
 
-    m_columnFilterComboBox = new QComboBox;
-
-    QHBoxLayout *columnFilterLayout = new QHBoxLayout;
-    columnFilterLayout->setContentsMargins(0, 0, 0, 0);
-    columnFilterLayout->addWidget(columnFilterSpacer);
-    columnFilterLayout->addWidget(m_columnFilterEdit);
-    columnFilterLayout->addWidget(new QLabel(tr("Filter by:")), 0);
-    columnFilterLayout->addWidget(m_columnFilterComboBox, 0);
-
-    m_columnFilterWidget = new QWidget(this);
-    m_columnFilterWidget->setLayout(columnFilterLayout);
-    m_columnFilterAction = m_ui->toolBar->insertWidget(m_ui->actionLock, m_columnFilterWidget);
-
+    // The native title isn't visible beside the toolbar, so it is displayed here when it carries some information
+    m_titleLabel = new QLabel(this);
+    m_titleLabel->setAlignment(Qt::AlignCenter);
+    m_titleLabel->setFont(UIStyle::smallFont(m_titleLabel->font()));
+    m_titleLabel->setForegroundRole(QPalette::Text);
+    m_titleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_titleLabel->setMinimumWidth(1); // a long title must not push the other items out
+    auto *spacer = m_titleLabel;
+#else
     auto *spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_ui->toolBar->insertWidget(m_columnFilterAction, spacer);
+#endif
+    m_ui->toolBar->addWidget(spacer);
+
+    // Torrent filter
+    m_columnFilterEdit = new LineEdit;
+    m_columnFilterEdit->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_columnFilterEdit->setFixedSize(200, 28);
+    connect(m_columnFilterEdit, &QWidget::customContextMenuRequested, this, &MainWindow::showFilterContextMenu);
+    connect(m_columnFilterEdit, &LineEdit::textUpdated, this, &MainWindow::applyTransferListFilter);
+
+    auto *filterOptionsMenu = new QMenu(m_columnFilterEdit);
+    connect(filterOptionsMenu, &QMenu::aboutToShow, this, [this, filterOptionsMenu]
+    {
+        filterOptionsMenu->clear();
+        addFilterOptions(filterOptionsMenu);
+    });
+    m_columnFilterEdit->setOptionsMenu(filterOptionsMenu);
+    m_columnFilterAction = m_ui->toolBar->addWidget(m_columnFilterEdit);
 
     // Transfer List tab
     m_transferListWidget = new TransferListWidget(app, this);
@@ -282,49 +397,26 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
         UIThemeManager::instance()->getIcon(u"folder-remote"_s),
 #endif
         tr("Transfers"));
-    // Filter types
-    const QList<TransferListModel::Column> filterTypes = {
-        TransferListModel::Column::TR_NAME
-        , TransferListModel::Column::TR_SAVE_PATH
-        , TransferListModel::Column::TR_INFOHASH_V1
-        , TransferListModel::Column::TR_INFOHASH_V2};
-    for (const TransferListModel::Column type : filterTypes)
-    {
-        const QString typeName = m_transferListWidget->getSourceModel()->headerData(type, Qt::Horizontal, Qt::DisplayRole).value<QString>();
-        m_columnFilterComboBox->addItem(typeName, type);
-    }
-    connect(m_columnFilterComboBox, &QComboBox::currentIndexChanged, this, &MainWindow::applyTransferListFilter);
-    connect(m_columnFilterEdit, &LineEdit::textUpdated, this, &MainWindow::applyTransferListFilter);
+    setFilterColumn(TransferListModel::Column::TR_NAME);
     connect(hSplitter, &QSplitter::splitterMoved, this, &MainWindow::saveSettings);
     connect(m_splitter, &QSplitter::splitterMoved, this, &MainWindow::saveSplitterSettings);
 
-#ifdef Q_OS_MACOS
-    // Increase top spacing to avoid tab overlapping
-    m_ui->centralWidgetLayout->addSpacing(8);
-#endif
-
     m_ui->centralWidgetLayout->addWidget(m_tabs);
 
-    m_queueSeparator = m_ui->toolBar->insertSeparator(m_ui->actionTopQueuePos);
     m_queueSeparatorMenu = m_ui->menuEdit->insertSeparator(m_ui->actionTopQueuePos);
 
 #ifdef Q_OS_MACOS
-    for (QAction *action : asConst(m_ui->toolBar->actions()))
+    const QList<QAction *> toolBarActions = m_ui->toolBar->actions();
+    for (QAction *action : toolBarActions)
     {
         if (action->isSeparator())
         {
-            auto *line = new QWidget(this);
-            line->setAutoFillBackground(true);
-            line->setFixedWidth(1);
-
-            QPalette pal = line->palette();
-            pal.setColor(QPalette::Window, palette().color(QPalette::Mid));
-            line->setPalette(pal);
-
-            QAction *widgetAction = m_ui->toolBar->insertWidget(action, line);
+            m_ui->toolBar->insertWidget(action, new ToolBarSeparator(this));
             m_ui->toolBar->removeAction(action);
-            if (action == m_queueSeparator)
-                m_queueSeparator = widgetAction;
+        }
+        else if (auto *button = qobject_cast<QToolButton *>(m_ui->toolBar->widgetForAction(action)))
+        {
+            button->installEventFilter(this); // the style has no hover effect
         }
     }
 #endif // Q_OS_MACOS
@@ -343,21 +435,10 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     connect(m_ui->actionMinimize, &QAction::triggered, this, &MainWindow::minimizeWindow);
     connect(m_ui->actionUseAlternativeSpeedLimits, &QAction::triggered, this, &MainWindow::toggleAlternativeSpeeds);
 
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    connect(m_ui->actionCheckForUpdates, &QAction::triggered, this, [this]() { checkProgramUpdate(true); });
-
-    // trigger an early check on startup
-    if (pref->isUpdateCheckEnabled())
-        checkProgramUpdate(false);
-#else
-    m_ui->actionCheckForUpdates->setVisible(false);
-#endif
-
     // Certain menu items should reside at specific places on macOS.
     // Qt partially does it on its own, but updates and different languages require tuning.
     m_ui->actionExit->setMenuRole(QAction::QuitRole);
     m_ui->actionAbout->setMenuRole(QAction::AboutRole);
-    m_ui->actionCheckForUpdates->setMenuRole(QAction::ApplicationSpecificRole);
     m_ui->actionOptions->setMenuRole(QAction::PreferencesRole);
 
 #ifdef Q_OS_MACOS
@@ -388,10 +469,6 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentsUpdated, this, &MainWindow::reloadTorrentStats);
 
     createKeyboardShortcuts();
-
-#ifdef Q_OS_MACOS
-    setUnifiedTitleAndToolBarOnMac(true);
-#endif
 
     // View settings
     m_ui->actionTopToolBar->setChecked(pref->isToolbarDisplayed());
@@ -768,19 +845,43 @@ void MainWindow::displayRSSTab(bool enable)
 
 void MainWindow::showFilterContextMenu()
 {
-    const Preferences *pref = Preferences::instance();
-
     QMenu *menu = m_columnFilterEdit->createStandardContextMenu();
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addSeparator();
+    addFilterOptions(menu);
+    menu->popup(QCursor::pos());
+}
 
+void MainWindow::addFilterOptions(QMenu *menu)
+{
+    menu->addAction(tr("Filter by:"))->setEnabled(false);
+
+    auto *columnGroup = new QActionGroup(menu);
+    for (const int column : {TransferListModel::TR_NAME, TransferListModel::TR_SAVE_PATH
+            , TransferListModel::TR_INFOHASH_V1, TransferListModel::TR_INFOHASH_V2})
+    {
+        QAction *action = menu->addAction(m_transferListWidget->getSourceModel()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString()
+            , this, [this, column] { setFilterColumn(column); });
+        action->setCheckable(true);
+        action->setChecked(column == m_filterColumn);
+        columnGroup->addAction(action);
+    }
+    menu->addSeparator();
+
+    const Preferences *pref = Preferences::instance();
     QAction *useRegexAct = menu->addAction(tr("Use regular expressions"));
     useRegexAct->setCheckable(true);
     useRegexAct->setChecked(pref->getRegexAsFilteringPatternForTransferList());
     connect(useRegexAct, &QAction::toggled, pref, &Preferences::setRegexAsFilteringPatternForTransferList);
     connect(useRegexAct, &QAction::toggled, this, &MainWindow::applyTransferListFilter);
+}
 
-    menu->popup(QCursor::pos());
+void MainWindow::setFilterColumn(const int column)
+{
+    m_filterColumn = column;
+    const QString columnName = m_transferListWidget->getSourceModel()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString();
+    m_columnFilterEdit->setPlaceholderText((column == TransferListModel::TR_NAME) ? tr("Search") : tr("Search by %1").arg(columnName));
+    applyTransferListFilter();
 }
 
 void MainWindow::displaySearchTab(bool enable)
@@ -892,9 +993,8 @@ void MainWindow::cleanup()
     m_preventTimer->stop();
     delete m_pwr;
 
-#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS))
-    if (m_programUpdateTimer)
-        m_programUpdateTimer->stop();
+#ifdef Q_OS_MACOS
+    m_titleBarBackground = nullptr;
 #endif
 
     // remove all child widgets
@@ -1294,7 +1394,19 @@ void MainWindow::createTorrentTriggered(const Path &path)
 
 bool MainWindow::event(QEvent *e)
 {
-#ifndef Q_OS_MACOS
+#ifdef Q_OS_MACOS
+    switch (e->type())
+    {
+    case QEvent::SafeAreaMarginsChange:
+    case QEvent::Show:
+    case QEvent::WindowStateChange:
+        // the tab bar and the sidebar must get their final geometry first
+        QMetaObject::invokeMethod(this, &MainWindow::updateTitleBar, Qt::QueuedConnection);
+        break;
+    default:
+        break;
+    }
+#else
     switch (e->type())
     {
     case QEvent::WindowStateChange:
@@ -1344,6 +1456,63 @@ bool MainWindow::event(QEvent *e)
 
     return QMainWindow::event(e);
 }
+
+#ifdef Q_OS_MACOS
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    switch (event->type())
+    {
+    case QEvent::Paint:
+        if (const auto *button = qobject_cast<QToolButton *>(watched); button && button->isEnabled() && button->underMouse())
+        {
+            QPainter painter {static_cast<QToolButton *>(watched)};
+            UIStyle::paintRowBackground(&painter, button->rect(), QStyle::State_MouseOver, palette());
+        }
+        break;
+    case QEvent::MouseButtonPress:
+        // Only the clicks that aren't handled by the toolbar items get here
+        if ((watched == m_ui->toolBar) && (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton))
+        {
+            windowHandle()->startSystemMove();
+            return true;
+        }
+        break;
+    case QEvent::MouseButtonDblClick:
+        if (watched == m_ui->toolBar)
+        {
+            MacUtils::performTitleBarDoubleClickAction(this);
+            return true;
+        }
+        break;
+    case QEvent::Resize:
+    case QEvent::ShowToParent:
+    case QEvent::HideToParent:
+        if (!qobject_cast<QToolButton *>(watched))
+            updateTitleBar();
+        break;
+    default:
+        break;
+    }
+
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::updateTitleBar()
+{
+    if (!m_titleBarBackground || !windowHandle())
+        return;
+
+    const bool isToolBarShown = !m_ui->toolBar->isHidden();
+    MacUtils::setTitleBarHostsToolBar(this, (isToolBarShown && !isFullScreen()));
+    m_ui->centralWidget->setContentsMargins(0, (isToolBarShown ? 0 : windowHandle()->safeAreaMargins().top()), 0, 0);
+
+    // The tab bar separates the sidebar from the title bar
+    const QWidget *sidebar = (m_tabs->count() == 1) ? m_transferListFiltersWidget : nullptr;
+    m_titleBarBackground->resize(m_ui->toolBar->size());
+    m_titleBarBackground->setSidebar(sidebar);
+    m_titleBarInset->setFixedWidth(std::max((sidebar ? sidebar->width() : 0), (isFullScreen() ? 0 : WINDOW_BUTTONS_WIDTH)));
+}
+#endif
 
 // Display a dialog to allow user to add
 // torrents to download list
@@ -1405,6 +1574,9 @@ void MainWindow::showFiltersSidebar(const bool show)
     if (show && !m_transferListFiltersWidget)
     {
         m_transferListFiltersWidget = new TransferListFiltersWidget(m_splitter, m_transferListWidget, isDownloadTrackerFavicon());
+#ifdef Q_OS_MACOS
+        m_transferListFiltersWidget->installEventFilter(this);
+#endif
         m_splitter->insertWidget(0, m_transferListFiltersWidget);
         m_splitter->setCollapsible(0, true);
         // From https://doc.qt.io/qt-5/qsplitter.html#setSizes:
@@ -1420,6 +1592,10 @@ void MainWindow::showFiltersSidebar(const bool show)
         delete m_transferListFiltersWidget;
         m_transferListFiltersWidget = nullptr;
     }
+
+#ifdef Q_OS_MACOS
+    QMetaObject::invokeMethod(this, &MainWindow::updateTitleBar, Qt::QueuedConnection);
+#endif
 }
 
 void MainWindow::loadPreferences()
@@ -1454,7 +1630,6 @@ void MainWindow::loadPreferences()
             m_ui->actionIncreaseQueuePos->setVisible(true);
             m_ui->actionTopQueuePos->setVisible(true);
             m_ui->actionBottomQueuePos->setVisible(true);
-            m_queueSeparator->setVisible(true);
             m_queueSeparatorMenu->setVisible(true);
         }
     }
@@ -1467,32 +1642,12 @@ void MainWindow::loadPreferences()
             m_ui->actionIncreaseQueuePos->setVisible(false);
             m_ui->actionTopQueuePos->setVisible(false);
             m_ui->actionBottomQueuePos->setVisible(false);
-            m_queueSeparator->setVisible(false);
             m_queueSeparatorMenu->setVisible(false);
         }
     }
 
     // Torrent properties
     m_propertiesWidget->reloadPreferences();
-
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    if (pref->isUpdateCheckEnabled())
-    {
-        if (!m_programUpdateTimer)
-        {
-            m_programUpdateTimer = new QTimer(this);
-            m_programUpdateTimer->setInterval(24h);
-            m_programUpdateTimer->setSingleShot(true);
-            connect(m_programUpdateTimer, &QTimer::timeout, this, [this]() { checkProgramUpdate(false); });
-            m_programUpdateTimer->start();
-        }
-    }
-    else
-    {
-        delete m_programUpdateTimer;
-        m_programUpdateTimer = nullptr;
-    }
-#endif
 
 #ifdef Q_OS_MACOS
     // Clear dock badge immediately if speed display is disabled
@@ -1700,71 +1855,10 @@ void MainWindow::on_actionDownloadFromURL_triggered()
     }
 }
 
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-void MainWindow::handleUpdateCheckFinished(ProgramUpdater *updater, const bool invokedByUser)
-{
-    m_ui->actionCheckForUpdates->setEnabled(true);
-    m_ui->actionCheckForUpdates->setText(tr("&Check for Updates"));
-    m_ui->actionCheckForUpdates->setToolTip(tr("Check for program updates"));
-
-    const auto cleanup = [this, updater]()
-    {
-        if (m_programUpdateTimer)
-            m_programUpdateTimer->start();
-        updater->deleteLater();
-    };
-
-    const ProgramUpdater::Version newVersion = updater->getNewVersion();
-    if (newVersion.isValid())
-    {
-        const QString msg {tr("A new version is available.") + u"<br/>"
-            + tr("Do you want to download %1?").arg(newVersion.toString()) + u"<br/><br/>"
-            + u"<a href=\"https://www.qbittorrent.org/news\">%1</a>"_s.arg(tr("Open changelog..."))};
-        auto *msgBox = new QMessageBox {QMessageBox::Question, tr("qBittorrent Update Available"), msg
-            , (QMessageBox::Yes | QMessageBox::No), this};
-        msgBox->setAttribute(Qt::WA_DeleteOnClose);
-        msgBox->setAttribute(Qt::WA_ShowWithoutActivating);
-        msgBox->setDefaultButton(QMessageBox::Yes);
-        msgBox->setWindowModality(Qt::NonModal);
-        connect(msgBox, &QMessageBox::buttonClicked, this, [msgBox, updater](QAbstractButton *button)
-        {
-            if (msgBox->buttonRole(button) == QMessageBox::YesRole)
-            {
-                updater->updateProgram();
-            }
-        });
-        connect(msgBox, &QDialog::finished, this, cleanup);
-        msgBox->show();
-    }
-    else
-    {
-        if (invokedByUser)
-        {
-            auto *msgBox = new QMessageBox {QMessageBox::Information, u"qBittorrent"_s
-                , tr("No updates available.\nYou are already using the latest version.")
-                , QMessageBox::Ok, this};
-            msgBox->setAttribute(Qt::WA_DeleteOnClose);
-            msgBox->setWindowModality(Qt::NonModal);
-            connect(msgBox, &QDialog::finished, this, cleanup);
-            msgBox->show();
-        }
-        else
-        {
-            cleanup();
-        }
-    }
-}
-#endif
-
 void MainWindow::toggleAlternativeSpeeds()
 {
     BitTorrent::Session *const session = BitTorrent::Session::instance();
     session->setAltGlobalSpeedLimitEnabled(!session->isAltGlobalSpeedLimitEnabled());
-}
-
-void MainWindow::on_actionDonateMoney_triggered()
-{
-    QDesktopServices::openUrl(QUrl(u"https://www.qbittorrent.org/donate"_s));
 }
 
 void MainWindow::showConnectionSettings()
@@ -1888,7 +1982,7 @@ void MainWindow::updatePowerManagementState() const
 
 void MainWindow::applyTransferListFilter()
 {
-    m_transferListWidget->applyFilter(m_columnFilterEdit->text(), m_columnFilterComboBox->currentData().value<TransferListModel::Column>());
+    m_transferListWidget->applyFilter(m_columnFilterEdit->text(), static_cast<TransferListModel::Column>(m_filterColumn));
 }
 
 void MainWindow::refreshWindowTitle()
@@ -1912,6 +2006,15 @@ void MainWindow::refreshWindowTitle()
             setWindowTitle(m_windowTitle);
         }
     }
+
+#ifdef Q_OS_MACOS
+    if (m_titleBarBackground)
+    {
+        const QString title = (btSession->isPaused() || m_displaySpeedInTitle) ? windowTitle() : QString();
+        m_titleLabel->setText(m_titleLabel->fontMetrics().elidedText(title, Qt::ElideRight, m_titleLabel->width()));
+        m_titleLabel->setToolTip(title);
+    }
+#endif
 }
 
 void MainWindow::refreshTrayIconTooltip()
@@ -1929,26 +2032,6 @@ void MainWindow::refreshTrayIconTooltip()
         app()->desktopIntegration()->setToolTip(tr("Paused"));
     }
 }
-
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-void MainWindow::checkProgramUpdate(const bool invokedByUser)
-{
-    if (m_programUpdateTimer)
-        m_programUpdateTimer->stop();
-
-    m_ui->actionCheckForUpdates->setEnabled(false);
-    m_ui->actionCheckForUpdates->setText(tr("Checking for Updates..."));
-    m_ui->actionCheckForUpdates->setToolTip(tr("Already checking for program updates in the background"));
-
-    auto *updater = new ProgramUpdater(this);
-    connect(updater, &ProgramUpdater::updateCheckFinished
-        , this, [this, invokedByUser, updater]()
-    {
-        handleUpdateCheckFinished(updater, invokedByUser);
-    });
-    updater->checkForUpdates();
-}
-#endif
 
 #ifdef Q_OS_WIN
 void MainWindow::installPython()

@@ -39,8 +39,8 @@
 #include "windowstate.h"
 
 class QCloseEvent;
-class QComboBox;
 class QFileSystemWatcher;
+class QLabel;
 class QSplitter;
 class QString;
 class QTabWidget;
@@ -52,12 +52,12 @@ class ExecutionLogWidget;
 class LineEdit;
 class OptionsDialog;
 class PowerManagement;
-class ProgramUpdater;
 class PropertiesWidget;
 class RSSWidget;
 class SearchWidget;
 class StatsDialog;
 class StatusBar;
+class TitleBarBackground;
 class TorrentCreatorDialog;
 class TransferListFiltersWidget;
 class TransferListWidget;
@@ -153,7 +153,6 @@ private slots:
     void on_actionTopToolBar_triggered();
     void on_actionShowStatusbar_triggered();
     void on_actionShowFiltersSidebar_triggered(bool checked);
-    void on_actionDonateMoney_triggered();
     void on_actionExecutionLogs_triggered(bool checked);
     void on_actionNormalMessages_triggered(bool checked);
     void on_actionInformationMessages_triggered(bool checked);
@@ -199,11 +198,17 @@ private:
     void showEvent(QShowEvent *) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool event(QEvent *e) override;
+#ifdef Q_OS_MACOS
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void updateTitleBar();
+#endif
     void displayRSSTab(bool enable);
     void displaySearchTab(bool enable);
     void createTorrentTriggered(const Path &path);
     void showStatusBar(bool show);
     void showFiltersSidebar(bool show);
+    void addFilterOptions(QMenu *menu);
+    void setFilterColumn(int column);
     void applyTransferListFilter();
     void refreshWindowTitle();
     void refreshTrayIconTooltip();
@@ -246,12 +251,10 @@ private:
     bool m_forceExit = false;
     bool m_uiLocked = false;
     bool m_unlockDlgShowing = false;
-    QWidget *m_columnFilterWidget = nullptr;
     LineEdit *m_columnFilterEdit = nullptr;
     QAction *m_columnFilterAction = nullptr;
-    QComboBox *m_columnFilterComboBox = nullptr;
+    int m_filterColumn = 0;
     // Widgets
-    QAction *m_queueSeparator = nullptr;
     QAction *m_queueSeparatorMenu = nullptr;
     QSplitter *m_splitter = nullptr;
     QPointer<SearchWidget> m_searchWidget;
@@ -266,15 +269,12 @@ private:
     SettingValue<bool> m_storeDownloadTrackerFavicon;
     CachedSettingValue<Log::MsgTypes> m_storeExecutionLogTypes;
 
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    void checkProgramUpdate(bool invokedByUser);
-    void handleUpdateCheckFinished(ProgramUpdater *updater, bool invokedByUser);
-
-    QTimer *m_programUpdateTimer = nullptr;
-#endif
 #ifdef Q_OS_MACOS
     std::unique_ptr<MacUtils::Badger> m_badger;
     std::unique_ptr<MacUtils::StatusItem> m_statusItem;
+    TitleBarBackground *m_titleBarBackground = nullptr;
+    QWidget *m_titleBarInset = nullptr;
+    QLabel *m_titleLabel = nullptr;
 #endif
 
     QHash<QString, QAction *> m_pluginActions;
