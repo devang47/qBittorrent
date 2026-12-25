@@ -129,7 +129,7 @@ QList<float> PieceAvailabilityBar::intToFloatVector(const QList<int> &vecin, int
 
 QImage PieceAvailabilityBar::renderImage()
 {
-    QImage image {width() - 2 * borderWidth, 1, QImage::Format_RGB888};
+    QImage image {width(), 1, QImage::Format_RGB888};
     if (image.isNull())
     {
         qDebug() << "QImage allocation failed, width():" << width();

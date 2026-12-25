@@ -40,14 +40,10 @@
 
 namespace
 {
-    QColor dlPieceColor(const QColor &pieceColor)
+    QColor dlPieceColor()
     {
         const QColor color = UIThemeManager::instance()->getColor(u"PiecesBar.PartialPiece"_s);
-        if (color.isValid())
-            return color;
-
-        const QColor green {Qt::green};
-        return QColor::fromHsl(green.hslHue(), pieceColor.hslSaturation(), pieceColor.lightness());
+        return color.isValid() ? color : UIThemeManager::instance()->getColor(u"TransferList.Uploading"_s);
     }
 }
 
@@ -137,7 +133,7 @@ QList<float> DownloadedPiecesBar::bitfieldToFloatVector(const QBitArray &vecin, 
 QImage DownloadedPiecesBar::renderImage()
 {
     //  qDebug() << "updateImage";
-    QImage image {width() - 2 * borderWidth, 1, QImage::Format_RGB888};
+    QImage image {width(), 1, QImage::Format_RGB888};
     if (image.isNull())
     {
         qDebug() << "QImage allocation failed, width():" << width();
@@ -153,6 +149,9 @@ QImage DownloadedPiecesBar::renderImage()
     QList<float> scaledPieces = bitfieldToFloatVector(m_pieces, image.width());
     QList<float> scaledPiecesDl = bitfieldToFloatVector(m_downloadedPieces, image.width());
 
+    const QRgb backgroundRgb = backgroundColor().rgb();
+    const QRgb pieceRgb = pieceColor().rgb();
+
     // filling image
     for (qsizetype x = 0; x < scaledPieces.size(); ++x)
     {
@@ -163,8 +162,8 @@ QImage DownloadedPiecesBar::renderImage()
             float fillRatio = piecesToValue + piecesToValueDl;
             float ratio = piecesToValueDl / fillRatio;
 
-            QRgb mixedColor = mixTwoColors(pieceColor().rgb(), m_dlPieceColor.rgb(), ratio);
-            mixedColor = mixTwoColors(backgroundColor().rgb(), mixedColor, fillRatio);
+            QRgb mixedColor = mixTwoColors(pieceRgb, m_dlPieceColor.rgb(), ratio);
+            mixedColor = mixTwoColors(backgroundRgb, mixedColor, fillRatio);
 
             image.setPixel(x, 0, mixedColor);
         }
@@ -212,5 +211,5 @@ void DownloadedPiecesBar::updateColors()
 
 void DownloadedPiecesBar::updateColorsImpl()
 {
-    m_dlPieceColor = dlPieceColor(pieceColor());
+    m_dlPieceColor = dlPieceColor();
 }

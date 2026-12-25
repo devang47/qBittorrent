@@ -28,14 +28,14 @@
 
 #pragma once
 
-#include <QHBoxLayout>
+#include <QWidget>
 
 class QButtonGroup;
 
-class PropTabBar : public QHBoxLayout
+class PropTabBar final : public QWidget
 {
-  Q_OBJECT
-  Q_DISABLE_COPY_MOVE(PropTabBar)
+    Q_OBJECT
+    Q_DISABLE_COPY_MOVE(PropTabBar)
 
 public:
     enum PropertyTab
@@ -60,6 +60,8 @@ public slots:
     void setCurrentIndex(int index);
 
 private:
+    void paintEvent(QPaintEvent *event) override;
+
     QButtonGroup *m_btnGroup = nullptr;
     int m_currentIndex = -1;
 };

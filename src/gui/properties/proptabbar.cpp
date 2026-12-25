@@ -29,75 +29,100 @@
 #include "proptabbar.h"
 
 #include <QButtonGroup>
+#include <QHBoxLayout>
 #include <QKeySequence>
-#include <QPushButton>
-#include <QSpacerItem>
+#include <QPainter>
+#include <QRadioButton>
 
 #include "base/global.h"
-#include "gui/uithememanager.h"
+#include "gui/uistyle.h"
+
+namespace
+{
+    const int TRACK_PADDING = 2;
+    const int TRACK_RADIUS = 7;
+    const int SEGMENT_RADIUS = TRACK_RADIUS - TRACK_PADDING;
+    const int SEGMENT_PADDING = 10;
+
+    bool isDark(const QPalette &palette)
+    {
+        return palette.color(QPalette::Active, QPalette::Base).lightness() < 127;
+    }
+
+    // Segments are radio buttons, so that the keyboard and accessibility tools handle them as such
+    class SegmentButton final : public QRadioButton
+    {
+    public:
+        using QRadioButton::QRadioButton;
+
+        QSize sizeHint() const override
+        {
+            const QFontMetrics metrics = fontMetrics();
+            return {(metrics.horizontalAdvance(text()) + (2 * SEGMENT_PADDING)), (metrics.height() + 8)};
+        }
+
+    private:
+        bool hitButton(const QPoint &pos) const override
+        {
+            return rect().contains(pos);
+        }
+
+        void paintEvent([[maybe_unused]] QPaintEvent *event) override
+        {
+            QPainter painter {this};
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+
+            // The background of the checked one is painted by the tab bar
+            if (underMouse() && !isChecked())
+            {
+                painter.setBrush(UIStyle::hover(palette()));
+                painter.drawRoundedRect(rect(), SEGMENT_RADIUS, SEGMENT_RADIUS);
+            }
+
+            if (hasFocus())
+            {
+                painter.setPen(QPen(palette().color(QPalette::Active, QPalette::Accent), 2));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), (SEGMENT_RADIUS - 1), (SEGMENT_RADIUS - 1));
+            }
+
+            painter.setPen(palette().color(QPalette::Active, QPalette::Text));
+            painter.drawText(rect(), (Qt::AlignCenter | Qt::TextSingleLine), text());
+        }
+    };
+}
 
 PropTabBar::PropTabBar(QWidget *parent)
-    : QHBoxLayout(parent)
+    : QWidget(parent)
+    , m_btnGroup {new QButtonGroup(this)}
 {
-    setAlignment(Qt::AlignLeft | Qt::AlignCenter);
-    setSpacing(3);
-    m_btnGroup = new QButtonGroup(this);
-    // General tab
-    QPushButton *mainInfosButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"help-about"_s, u"document-properties"_s),
-#endif
-            tr("General"), parent);
-    mainInfosButton->setShortcut(Qt::ALT | Qt::Key_G);
-    addWidget(mainInfosButton);
-    m_btnGroup->addButton(mainInfosButton, MainTab);
-    // Trackers tab
-    QPushButton *trackersButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"trackers"_s, u"network-server"_s),
-#endif
-            tr("Trackers"), parent);
-    trackersButton->setShortcut(Qt::ALT | Qt::Key_C);
-    addWidget(trackersButton);
-    m_btnGroup->addButton(trackersButton, TrackersTab);
-    // Peers tab
-    QPushButton *peersButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"peers"_s),
-#endif
-            tr("Peers"), parent);
-    peersButton->setShortcut(Qt::ALT | Qt::Key_R);
-    addWidget(peersButton);
-    m_btnGroup->addButton(peersButton, PeersTab);
-    // URL seeds tab
-    QPushButton *URLSeedsButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"network-server"_s),
-#endif
-            tr("HTTP Sources"), parent);
-    URLSeedsButton->setShortcut(Qt::ALT | Qt::Key_B);
-    addWidget(URLSeedsButton);
-    m_btnGroup->addButton(URLSeedsButton, URLSeedsTab);
-    // Files tab
-    QPushButton *filesButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"directory"_s),
-#endif
-            tr("Content"), parent);
-    filesButton->setShortcut(Qt::ALT | Qt::Key_Z);
-    addWidget(filesButton);
-    m_btnGroup->addButton(filesButton, FilesTab);
-    // Spacer
-    addItem(new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Fixed));
-    // Speed tab
-    QPushButton *speedButton = new QPushButton(
-#ifndef Q_OS_MACOS
-            UIThemeManager::instance()->getIcon(u"chart-line"_s),
-#endif
-            tr("Speed"), parent);
-    speedButton->setShortcut(Qt::ALT | Qt::Key_D);
-    addWidget(speedButton);
-    m_btnGroup->addButton(speedButton, SpeedTab);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+    auto *layout = new QHBoxLayout(this);
+    layout->setContentsMargins((14 + TRACK_PADDING), (9 + TRACK_PADDING), (14 + TRACK_PADDING), (9 + TRACK_PADDING));
+    layout->setSpacing(1);
+
+    QFont buttonFont = font();
+    buttonFont.setPointSizeF(buttonFont.pointSizeF() - 1);
+
+    const auto addButton = [this, layout, buttonFont](const PropertyTab tab, const QString &text, const Qt::Key shortcutKey)
+    {
+        auto *button = new SegmentButton(text, this);
+        button->setFont(buttonFont);
+        button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+        button->setShortcut(Qt::ALT | shortcutKey);
+        layout->addWidget(button);
+        m_btnGroup->addButton(button, tab);
+    };
+    addButton(MainTab, tr("General"), Qt::Key_G);
+    addButton(TrackersTab, tr("Trackers"), Qt::Key_C);
+    addButton(PeersTab, tr("Peers"), Qt::Key_R);
+    addButton(URLSeedsTab, tr("HTTP Sources"), Qt::Key_B);
+    addButton(FilesTab, tr("Content"), Qt::Key_Z);
+    addButton(SpeedTab, tr("Speed"), Qt::Key_D);
+    layout->addStretch();
+
     // SIGNAL/SLOT
     connect(m_btnGroup, &QButtonGroup::idClicked
             , this, &PropTabBar::setCurrentIndex);
@@ -117,25 +142,47 @@ void PropTabBar::setCurrentIndex(int index)
     {
         if (m_currentIndex >= 0)
         {
-          m_btnGroup->button(m_currentIndex)->setDown(false);
-          m_currentIndex = -1;
-          emit visibilityToggled(false);
+            // The checked button of an exclusive group cannot be unchecked
+            m_btnGroup->setExclusive(false);
+            m_btnGroup->button(m_currentIndex)->setChecked(false);
+            m_btnGroup->setExclusive(true);
+            m_currentIndex = -1;
+            update();
+            emit visibilityToggled(false);
         }
         return;
     }
-    // Unselect previous tab
-    if (m_currentIndex >= 0)
-    {
-        m_btnGroup->button(m_currentIndex)->setDown(false);
-    }
-    else
-    {
-        // Nothing was selected, show!
+    // Nothing was selected, show!
+    if (m_currentIndex < 0)
         emit visibilityToggled(true);
-    }
     // Select the new button
-    m_btnGroup->button(index)->setDown(true);
+    m_btnGroup->button(index)->setChecked(true);
     m_currentIndex = index;
+    update();
     // Emit the signal
     emit tabChanged(index);
+}
+
+void PropTabBar::paintEvent([[maybe_unused]] QPaintEvent *event)
+{
+    QPainter painter {this};
+
+    // The splitter handle is hidden when the pane is collapsed
+    if (m_currentIndex < 0)
+        painter.fillRect(0, 0, width(), 1, UIStyle::separator(palette()));
+
+    const QRect segmentsRect = m_btnGroup->button(MainTab)->geometry() | m_btnGroup->button(SpeedTab)->geometry();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(isDark(palette()) ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 13));
+    painter.drawRoundedRect(segmentsRect.adjusted(-TRACK_PADDING, -TRACK_PADDING, TRACK_PADDING, TRACK_PADDING), TRACK_RADIUS, TRACK_RADIUS);
+
+    if (m_currentIndex >= 0)
+    {
+        const QRect segmentRect = m_btnGroup->button(m_currentIndex)->geometry();
+        painter.setBrush(QColor(0, 0, 0, 40));
+        painter.drawRoundedRect(segmentRect.translated(0, 1), SEGMENT_RADIUS, SEGMENT_RADIUS);
+        painter.setBrush(isDark(palette()) ? QColor(0x5a, 0x5a, 0x60) : palette().color(QPalette::Active, QPalette::Base));
+        painter.drawRoundedRect(segmentRect, SEGMENT_RADIUS, SEGMENT_RADIUS);
+    }
 }
