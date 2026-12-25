@@ -3,7 +3,8 @@
 #   brew install qtbase qtsvg qttools libtorrent-rasterbar boost openssl@4 ninja ccache
 # Usage: dist/mac/build_local.sh [--bundle]
 #   --bundle  build the app for everyday use in build-release/: without the Web UI, plugins and stack trace,
-#             and with the dependencies copied into the app, so that `brew upgrade` cannot break it
+#             and with the dependencies linked into the program. It starts faster and `brew upgrade` cannot break it.
+#             The first build also compiles Qt and libtorrent, which takes several minutes.
 # Set JOBS to limit the number of parallel compile jobs.
 set -eu
 
@@ -24,103 +25,103 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 build="$root/build${bundle:+-release}"
 app="$build/qbittorrent.app"
 prefix=$(brew --prefix)
-
-if [ -n "$bundle" ]
-then
-    set -- -DWEBUI=OFF -DPLUGINS=OFF -DSTACKTRACE=OFF -DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip
-else
-    set --
-fi
-
-# a bundled app cannot be updated in place
-rm -rf "$app"
+jobs=${JOBS:-$(sysctl -n hw.ncpu)}
 
 # let separate checkouts share the same compiler cache
 export CCACHE_BASEDIR="$root" CCACHE_NOHASHDIR=1
 
-# openssl@4 is what Homebrew links Qt and libtorrent against: mixing two versions in one process is unsafe
-cmake -S "$root" -B "$build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-    -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-    -DCMAKE_OSX_DEPLOYMENT_TARGET="$(sw_vers -productVersion | cut -d. -f1).0" \
-    -DCMAKE_PREFIX_PATH="$prefix;$prefix/opt/openssl@4" "$@" > "$build.configure.log" 2>&1 \
-    || { tail -40 "$build.configure.log"; exit 1; }
-rm -f "$build.configure.log"
-cmake --build "$build" -j "${JOBS:-$(sysctl -n hw.ncpu)}"
+# configure <source> <build> [options]
+configure()
+{
+    source=$1
+    target=$2
+    shift 2
+    mkdir -p "$target"
+    cmake -S "$source" -B "$target" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_OSX_DEPLOYMENT_TARGET="$(sw_vers -productVersion | cut -d. -f1).0" \
+        "$@" > "$target/configure.log" 2>&1 \
+        || { tail -40 "$target/configure.log"; exit 1; }
+}
+
+# build_static <Homebrew formula> [options]: install a static library into $deps
+build_static()
+{
+    formula=$1
+    shift
+    archive=$(brew --cache --build-from-source "$formula")
+    # headers of Boost end up in both libtorrent and the app, so they must have the same version
+    stamp="$deps/${archive##*--}-$(brew list --versions boost | tr ' ' -).done"
+    if [ -e "$stamp" ]
+    then
+        return
+    fi
+
+    # Homebrew verifies the checksum
+    brew fetch --build-from-source "$formula"
+    rm -rf "$deps/$formula"
+    mkdir -p "$deps/$formula/source"
+    tar -xf "$archive" -C "$deps/$formula/source" --strip-components 1
+    configure "$deps/$formula/source" "$deps/$formula/build" \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DCMAKE_INSTALL_PREFIX="$deps/prefix" \
+        -DCMAKE_PREFIX_PATH="$deps/prefix;$prefix/opt/openssl@4;$prefix/opt/boost" \
+        -DOPENSSL_USE_STATIC_LIBS=ON "$@"
+    cmake --build "$deps/$formula/build" -j "$jobs"
+    cmake --install "$deps/$formula/build" > /dev/null
+    rm -rf "$deps/$formula"
+    touch "$stamp"
+}
 
 if [ -n "$bundle" ]
 then
-    frameworks="$app/Contents/Frameworks"
+    deps="$build/deps"
 
-    # The used plugins only: Cocoa, native controls, SVG icons, tracker icons, SQLite resume data and HTTPS.
-    # Copying them all would also add libraries that nothing uses.
-    set --
-    for plugin in platforms/libqcocoa styles/libqmacstyle iconengines/libqsvgicon imageformats/libqsvg \
-        imageformats/libqico sqldrivers/libqsqlite tls/libqopensslbackend
-    do
-        file="$app/Contents/PlugIns/$plugin.dylib"
-        mkdir -p "${file%/*}"
-        install -m 755 "$prefix/share/qt/plugins/$plugin.dylib" "$file"
-        set -- "$@" "-executable=$file"
-    done
+    # Without the features that qBittorrent does not use, and with the copies of small libraries that come with Qt
+    build_static qtbase \
+        -DQT_NO_APPLE_SDK_AND_XCODE_CHECK=ON -DQT_ALLOW_SYMLINK_IN_PATHS=ON \
+        -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF \
+        -DFEATURE_openssl_linked=ON -DFEATURE_framework=OFF \
+        -DFEATURE_brotli=OFF -DFEATURE_dbus=OFF -DFEATURE_freetype=OFF -DFEATURE_glib=OFF -DFEATURE_gssapi=OFF \
+        -DFEATURE_icu=OFF -DFEATURE_libb2=OFF -DFEATURE_opengl=OFF -DINPUT_opengl=no -DFEATURE_printsupport=OFF \
+        -DFEATURE_sql_mysql=OFF -DFEATURE_sql_odbc=OFF -DFEATURE_sql_psql=OFF -DFEATURE_testlib=OFF \
+        -DFEATURE_vulkan=OFF -DFEATURE_zstd=OFF \
+        -DFEATURE_system_doubleconversion=OFF -DFEATURE_system_harfbuzz=OFF -DFEATURE_system_jpeg=OFF \
+        -DFEATURE_system_libb2=OFF -DFEATURE_system_libmd4c=OFF -DFEATURE_system_pcre2=OFF \
+        -DFEATURE_system_png=OFF -DFEATURE_system_sqlite=OFF
+    build_static qtsvg \
+        -DQT_NO_APPLE_SDK_AND_XCODE_CHECK=ON -DQT_ALLOW_SYMLINK_IN_PATHS=ON \
+        -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF
+    build_static libtorrent-rasterbar -DCMAKE_CXX_STANDARD=20 -Dencryption=ON
 
-    "$prefix/bin/macdeployqt" "$app" -no-plugins -no-codesign "$@"
+    # the translation tools still come from Homebrew
+    set -- -DWEBUI=OFF -DPLUGINS=OFF -DSTACKTRACE=OFF \
+        -DCMAKE_PREFIX_PATH="$deps/prefix;$prefix/opt/openssl@4;$prefix/opt/boost" \
+        -DQT_ADDITIONAL_PACKAGES_PREFIX_PATH="$prefix" \
+        -DOPENSSL_USE_STATIC_LIBS=ON \
+        -DCMAKE_EXE_LINKER_FLAGS=-Wl,-dead_strip
+else
+    # openssl@4 is what Homebrew links Qt and libtorrent against: mixing two versions in one process is unsafe
+    set -- -DCMAKE_PREFIX_PATH="$prefix;$prefix/opt/openssl@4"
+fi
+
+# start from a clean app: old files in it would break the signature
+rm -rf "$app"
+configure "$root" "$build" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "$@"
+cmake --build "$build" -j "$jobs"
+
+if [ -n "$bundle" ]
+then
     strip "$app/Contents/MacOS/qbittorrent"
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
 
-    # ICU data for all languages would be a third of the app. Qt needs it only for sorting:
-    # keep the common rules, the ones for English are the same
-    icudata=$(otool -L "$prefix/lib/QtCore.framework/QtCore" | awk '/libicudata/ { print $1 }')
-    icu=${icudata%/lib/*}
-    version=${icudata##*/libicudata.}
-    version=${version%.dylib}
-    data="icudt${version}l.dat"  # ICU requires this name
-    symbol="_icudt${version}_dat"
-    rm -rf "$build/icu"
-    mkdir -p "$build/icu/small"
-    offset=$(nm "$icudata" | awk -v symbol="$symbol" '$3 == symbol { print $1 }')
-    tail -c "+$((0x$offset + 1))" "$icudata" > "$build/icu/$data"
-    "$icu/sbin/icupkg" -l "$build/icu/$data" \
-        | grep -vxE '(pool|root)\.res|coll/(pool|root|res_index)\.res|coll/ucadata\.icu' > "$build/icu/unused.txt"
-    "$icu/sbin/icupkg" -r "$build/icu/unused.txt" "$build/icu/$data" "$build/icu/small/$data"
-    printf '.globl %s\n.const\n.p2align 4\n%s:\n.incbin "%s"\n' "$symbol" "$symbol" "$build/icu/small/$data" \
-        | clang -x assembler -dynamiclib -compatibility_version "$version" -current_version "$version" \
-            -install_name "@rpath/libicudata.$version.dylib" -o "$frameworks/libicudata.$version.dylib" -
-
-    # macdeployqt leaves some paths of the original libraries
-    find "$frameworks" -type f | while read -r file
-    do
-        otool -l "$file" | awk -v prefix="$prefix/" '($1 == "path") && (index($2, prefix) == 1) { print $2 }' \
-            | while read -r rpath; do install_name_tool -delete_rpath "$rpath" "$file"; done
-        case "$(otool -D "$file" | sed 1d)" in
-        "$prefix"/*)
-            install_name_tool -id "@rpath/${file#"$frameworks"/}" "$file"
-            ;;
-        esac
-    done
-
-    codesign --force --deep --sign - "$app"
-    codesign --verify --deep --strict "$app"
-
-    if find "$app/Contents" -type f -exec otool -L -l {} + | grep -F "$prefix/"
+    if otool -L "$app/Contents/MacOS/qbittorrent" | sed 1d | grep -vE '^[[:space:]]+(/System/|/usr/lib/)'
     then
-        echo "The app still depends on Homebrew" >&2
+        echo "The app still depends on other libraries" >&2
         exit 1
     fi
-    if [ ! -d "$frameworks/QtSvg.framework" ]
-    then
-        echo "QtSvg is missing in the app" >&2
-        exit 1
-    fi
-    # Qt falls back to a wrong order silently
-    printf '#include <unicode/ucol.h>\nint main() { UErrorCode e = U_ZERO_ERROR; ucol_open("en_US", &e); return U_FAILURE(e); }' \
-        | clang -x c - -I"$icu/include" -L"$icu/lib" -licui18n -licuuc -o "$build/icu/check"
-    if ! DYLD_LIBRARY_PATH="$frameworks" "$build/icu/check"
-    then
-        echo "ICU data of the app does not work" >&2
-        exit 1
-    fi
-    rm -rf "$build/icu"
 fi
 echo "$app"
