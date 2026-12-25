@@ -205,19 +205,27 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     , m_storeDownloadTrackerFavicon {SETTINGS_KEY(u"DownloadTrackerFavicon"_s)}
 #ifdef Q_OS_MACOS
     , m_badger {std::make_unique<MacUtils::Badger>()}
-    , m_statusItem {std::make_unique<MacUtils::StatusItem>()}
 #endif // Q_OS_MACOS
 {
+#ifdef Q_OS_MACOS
+    if (!isRightToLeft())
+    {
+        // Place the toolbar in the title bar, beside the window buttons.
+        // The menu bar creates the native window and changing the flags later would create it again.
+        setWindowFlag(Qt::ExpandedClientAreaHint);
+        setWindowFlag(Qt::NoTitleBarBackgroundHint);
+        setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
+    }
+#endif
+
     m_ui->setupUi(this);
 
     Preferences *const pref = Preferences::instance();
     m_displaySpeedInTitle = pref->speedInTitleBar();
-#ifdef Q_OS_MACOS
-    m_statusItem->setVisible(pref->isMacOSMenuBarIconEnabled());
-#else
+#ifndef Q_OS_MACOS
     // Setting icons
     setWindowIcon(UIThemeManager::instance()->getIcon(u"qbittorrent"_s));
-#endif // Q_OS_MACOS
+#endif
 
     setTitleSuffix(titleSuffix);
 
@@ -280,10 +288,6 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 #ifdef Q_OS_MACOS
     if (!isRightToLeft())
     {
-        // Place the toolbar in the title bar, beside the window buttons
-        setWindowFlag(Qt::ExpandedClientAreaHint);
-        setWindowFlag(Qt::NoTitleBarBackgroundHint);
-        setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
         m_ui->toolBar->setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
         m_ui->toolBar->setContentsMargins(0, 0, 10, 0);
         m_ui->toolBar->installEventFilter(this);
@@ -517,6 +521,10 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     m_transferListWidget->setFocus();
 
     connect(pref, &Preferences::changed, this, &MainWindow::optionsSaved);
+
+#ifdef Q_OS_MACOS
+    MacUtils::flushWindows();
+#endif
 
     qDebug("GUI Built");
 }
@@ -1284,11 +1292,23 @@ void MainWindow::loadPreferences()
     // Clear dock badge immediately if speed display is disabled
     if (!pref->isSpeedInDockEnabled())
         m_badger->updateSpeed(0, 0);
-    m_statusItem->setVisible(pref->isMacOSMenuBarIconEnabled());
+    // Creating the icon takes a while, so let the window appear first
+    QTimer::singleShot(100ms, this, &MainWindow::updateStatusItem);
 #endif
 
     qDebug("GUI settings loaded");
 }
+
+#ifdef Q_OS_MACOS
+void MainWindow::updateStatusItem()
+{
+    const bool isEnabled = Preferences::instance()->isMacOSMenuBarIconEnabled();
+    if (!m_statusItem && isEnabled)
+        m_statusItem = std::make_unique<MacUtils::StatusItem>();
+    if (m_statusItem)
+        m_statusItem->setVisible(isEnabled);
+}
+#endif
 
 void MainWindow::loadSessionStats()
 {
@@ -1301,7 +1321,7 @@ void MainWindow::loadSessionStats()
 #ifdef Q_OS_MACOS
     if (Preferences::instance()->isSpeedInDockEnabled())
         m_badger->updateSpeed(status.payloadDownloadRate, status.payloadUploadRate);
-    if (Preferences::instance()->isMacOSMenuBarIconEnabled())
+    if (m_statusItem)
         m_statusItem->updateSpeed(status.payloadDownloadRate, status.payloadUploadRate);
 #else
     refreshTrayIconTooltip();

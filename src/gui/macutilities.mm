@@ -30,6 +30,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 #include <objc/message.h>
@@ -253,6 +254,11 @@ namespace MacUtils
             // macOS will automatically populate it with the remaining standard window operations
             [NSApp setWindowsMenu:nsWindowMenu];
         }
+    }
+
+    void flushWindows()
+    {
+        [CATransaction flush];
     }
 
     void setTitleBarHostsToolBar(const QWidget *window, const bool value)

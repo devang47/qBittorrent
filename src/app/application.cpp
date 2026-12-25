@@ -30,6 +30,7 @@
 #include "application.h"
 
 #include <algorithm>
+#include <chrono>
 
 #ifdef DISABLE_GUI
 #include <cstdio>
@@ -61,6 +62,9 @@
 #ifdef Q_OS_MACOS
 #include <QAccessible>
 #include <QFileOpenEvent>
+#include <QFontDatabase>
+#include <QThreadPool>
+#include <QTimer>
 #endif // Q_OS_MACOS
 #endif
 
@@ -100,6 +104,8 @@
 #include "base/utils/password.h"
 #endif
 #endif
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -311,6 +317,11 @@ Application::Application(int &argc, char **argv)
     setQuitOnLastWindowClosed(false);
     setQuitLockEnabled(false);
     QPixmapCache::setCacheLimit(PIXMAP_CACHE_SIZE);
+#endif
+
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    // The first drawn text makes Qt load the list of all fonts, so do it while the main thread is busy with other things
+    QThreadPool::globalInstance()->start([] { QFontDatabase::families(); });
 #endif
 
     m_launchTimeSecsSinceEpoch = QDateTime::currentSecsSinceEpoch();
@@ -720,7 +731,7 @@ int Application::exec()
 
     const bool isHidden = m_desktopIntegration->isActive() && (startUpWindowState() == WindowState::Hidden);
 #else
-    const bool isHidden = false;
+    const bool isHidden = true; // the dialog is created below, only if it is needed
 #endif
 
     if (!isHidden)
@@ -734,6 +745,20 @@ int Application::exec()
     else
     {
         connect(m_desktopIntegration, &DesktopIntegration::activationRequested, this, &Application::createStartupProgressDialog);
+#ifdef Q_OS_MACOS
+        // Creating the dialog delays the main window, so don't do it when there are not many torrents to restore
+        QTimer::singleShot(1s, this, [this]
+        {
+            if (m_window || m_startupProgressDialog)
+                return;
+
+            createStartupProgressDialog();
+            if (startUpWindowState() == WindowState::Normal)
+                m_startupProgressDialog->show();
+            else
+                m_startupProgressDialog->showMinimized();
+        });
+#endif
     }
 #endif
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::restored, this, [this]
@@ -779,7 +804,8 @@ int Application::exec()
                 : (m_startupProgressDialog->windowState() & Qt::WindowMinimized) ? WindowState::Minimized
                         : WindowState::Normal;
 #else
-        const WindowState windowState = (m_startupProgressDialog->windowState() & Qt::WindowMinimized)
+        const bool isMinimized = m_startupProgressDialog ? m_startupProgressDialog->isMinimized() : (startUpWindowState() != WindowState::Normal);
+        const WindowState windowState = isMinimized
                 ? WindowState::Minimized : WindowState::Normal;
 #endif
         m_window = new MainWindow(this, windowState, instanceName());

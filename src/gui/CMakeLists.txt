@@ -256,6 +256,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     )
     target_link_libraries(qbt_gui PRIVATE
         objc
+        "-framework QuartzCore"
         "-framework UserNotifications"
     )
 endif()

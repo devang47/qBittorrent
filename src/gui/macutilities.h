@@ -56,6 +56,9 @@ namespace MacUtils
 
     void setupWindowMenu(QMenu *windowMenu);
 
+    // Draws the shown windows now instead of after the pending events
+    void flushWindows();
+
     // Makes the title bar as tall as the toolbar that is placed in it and hides the title
     void setTitleBarHostsToolBar(const QWidget *window, bool value);
     void performTitleBarDoubleClickAction(const QWidget *window);

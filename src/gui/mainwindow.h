@@ -104,6 +104,9 @@ private slots:
     void createKeyboardShortcuts();
     void toggleFocusBetweenLineEdits();
     void loadSessionStats();
+#ifdef Q_OS_MACOS
+    void updateStatusItem();
+#endif
     void reloadTorrentStats(const QList<BitTorrent::Torrent *> &torrents);
     void loadPreferences();
     void optionsSaved();
