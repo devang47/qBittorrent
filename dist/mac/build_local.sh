@@ -52,8 +52,14 @@ build_static()
     formula=$1
     shift
     archive=$(brew --cache --build-from-source "$formula")
+    patch="$root/dist/mac/$formula.patch"
     # headers of Boost end up in both libtorrent and the app, so they must have the same version
-    stamp="$deps/${archive##*--}-$(brew list --versions boost | tr ' ' -).done"
+    stamp="$deps/${archive##*--}-$(brew list --versions boost | tr ' ' -)"
+    if [ -e "$patch" ]
+    then
+        stamp="$stamp-patch-$(cksum < "$patch" | cut -d ' ' -f 1)"
+    fi
+    stamp="$stamp.done"
     if [ -e "$stamp" ]
     then
         return
@@ -64,6 +70,10 @@ build_static()
     rm -rf "$deps/$formula"
     mkdir -p "$deps/$formula/source"
     tar -xf "$archive" -C "$deps/$formula/source" --strip-components 1
+    if [ -e "$patch" ]
+    then
+        patch -d "$deps/$formula/source" -p1 < "$patch"
+    fi
     configure "$deps/$formula/source" "$deps/$formula/build" \
         -DBUILD_SHARED_LIBS=OFF \
         -DCMAKE_INSTALL_PREFIX="$deps/prefix" \

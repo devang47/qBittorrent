@@ -1,0 +1,31 @@
+Let HarfBuzz read the font tables that macOS has already mapped into memory
+
+Qt makes a copy of about 700 KB for every font size and weight.
+
+--- a/src/gui/text/qharfbuzzng.cpp
++++ b/src/gui/text/qharfbuzzng.cpp
+@@ -11,2 +11,4 @@
+ #include "qfontengine_p.h"
++
++#include <CoreText/CoreText.h>
+
+@@ -633,14 +635,7 @@
+
+-    char *buffer = static_cast<char *>(malloc(length));
+-    if (q_check_ptr(buffer) == nullptr)
+-        return nullptr;
+-
+-    if (Q_UNLIKELY(!get_font_table(data->user_data, tag, reinterpret_cast<uchar *>(buffer), &length))) {
+-        free(buffer);
+-        return hb_blob_get_empty();
+-    }
+-
+-    return hb_blob_create(const_cast<const char *>(buffer), length,
+-                          HB_MEMORY_MODE_WRITABLE,
+-                          buffer, free);
++    const auto font = static_cast<CTFontRef>(static_cast<QFontEngine *>(data->user_data)->handle());
++    const CFDataRef table = CTFontCopyTable(font, tag, 0);
++    return hb_blob_create(reinterpret_cast<const char *>(CFDataGetBytePtr(table)), CFDataGetLength(table),
++                          HB_MEMORY_MODE_READONLY,
++                          const_cast<__CFData *>(table), [](void *data) { CFRelease(data); });
+ }
