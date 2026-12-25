@@ -71,4 +71,26 @@ namespace Color
             inline const QColor scaleYellow6 = 0x7d4e00;
         }
     }
+
+    // One hue per torrent status. Each one is legible as text on the list background
+    namespace Status
+    {
+        namespace Dark
+        {
+            inline const QColor downloading = 0x4d9aff;
+            inline const QColor error = 0xff6b60;
+            inline const QColor inactive = 0xa5a5ac;
+            inline const QColor seeding = 0x3ecb74;
+            inline const QColor stalled = 0xf0a03c;
+        }
+
+        namespace Light
+        {
+            inline const QColor downloading = 0x0a6cff;
+            inline const QColor error = 0xd92d20;
+            inline const QColor inactive = 0x66666b;
+            inline const QColor seeding = 0x1a8542;
+            inline const QColor stalled = 0xa85900;
+        }
+    }
 }
