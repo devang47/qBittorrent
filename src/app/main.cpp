@@ -179,9 +179,10 @@ namespace
 int main(int argc, char *argv[])
 {
 #ifdef Q_OS_MACOS
-    // Bundled OpenSSL looks for the root certificates in the folder of the package manager it was built by
+    // Bundled OpenSSL looks for the root certificates in the folder of the package manager it was built by.
+    // libtorrent loads the ones of the system by itself, so don't spend time on loading them twice.
     if (!qEnvironmentVariableIsSet("SSL_CERT_FILE"))
-        qputenv("SSL_CERT_FILE", "/etc/ssl/cert.pem");
+        qputenv("SSL_CERT_FILE", "/dev/null");
 #endif
 
 #ifdef DISABLE_GUI

@@ -29,6 +29,7 @@
 #include "macutilities.h"
 
 #import <Cocoa/Cocoa.h>
+#import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -46,6 +47,15 @@
 #include "base/path.h"
 
 QImage qt_mac_toQImage(CGImageRef image);
+
+#ifdef QT_STATIC
+// Qt calls this for every font size and it takes more than 1 ms each time, but the result is only needed for listing the
+// axes of variable fonts (`QFontInfo::variableAxes()`), which isn't used here. This one replaces the system function in Qt.
+extern "C" CFArrayRef CTFontCopyVariationAxes([[maybe_unused]] const CTFontRef font)
+{
+    return nullptr;
+}
+#endif
 
 namespace MacUtils
 {
