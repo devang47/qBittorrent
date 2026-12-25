@@ -36,6 +36,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QBackingStore>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDebug>
@@ -940,6 +941,21 @@ void MainWindow::closeEvent(QCloseEvent *e)
     if (!m_forceExit)
     {
         hide();
+
+        // Qt keeps up to 3 full size images of the window (15 MB each for 1200x760 on a Retina display) even when
+        // it is closed, so replace them with tiny ones. Qt creates the right ones when the window is shown again.
+        if (QBackingStore *const store = backingStore())
+        {
+            const QRect rect {0, 0, 1, 1};
+            for (int i = 0; i < 3; ++i)
+            {
+                store->resize(rect.size());
+                store->beginPaint(rect);
+                store->endPaint();
+                store->flush(rect);
+            }
+        }
+
         e->ignore();
         return;
     }
