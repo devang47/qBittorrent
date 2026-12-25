@@ -40,6 +40,9 @@ class QWidget;
 
 namespace MacUtils
 {
+    // Makes the system load what it needs for icons on another thread while the application is being created
+    void preloadIconSupport();
+
     QPixmap pixmapForExtension(const QString &ext, const QSize &size);
     void overrideDockClickHandler(bool (*dockClickHandler)(id, SEL, ...));
     void askForNotificationPermission();

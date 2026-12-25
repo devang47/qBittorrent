@@ -78,6 +78,9 @@ Q_IMPORT_PLUGIN(QICOPlugin)
 
 #ifndef DISABLE_GUI
 #include "gui/utils.h"
+#ifdef Q_OS_MACOS
+#include "gui/macutilities.h"
+#endif
 #else
 #ifndef Q_OS_WIN
 #include "base/logger.h"
@@ -183,6 +186,10 @@ int main(int argc, char *argv[])
     // libtorrent loads the ones of the system by itself, so don't spend time on loading them twice.
     if (!qEnvironmentVariableIsSet("SSL_CERT_FILE"))
         qputenv("SSL_CERT_FILE", "/dev/null");
+#endif
+
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    MacUtils::preloadIconSupport();
 #endif
 
 #ifdef DISABLE_GUI

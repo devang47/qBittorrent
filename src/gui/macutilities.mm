@@ -59,6 +59,19 @@ extern "C" CFArrayRef CTFontCopyVariationAxes([[maybe_unused]] const CTFontRef f
 
 namespace MacUtils
 {
+    void preloadIconSupport()
+    {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^
+        {
+            @autoreleasepool
+            {
+                NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
+                NSRect rect = NSMakeRect(0, 0, 16, 16);
+                [image CGImageForProposedRect:&rect context:nil hints:nil];
+            }
+        });
+    }
+
     QPixmap pixmapForExtension(const QString &ext, const QSize &size)
     {
         @autoreleasepool
