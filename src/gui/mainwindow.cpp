@@ -506,17 +506,7 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
 
     const bool isFiltersSidebarVisible = pref->isFiltersSidebarVisible();
     m_ui->actionShowFiltersSidebar->setChecked(isFiltersSidebarVisible);
-    if (isFiltersSidebarVisible)
-    {
-        showFiltersSidebar(true);
-    }
-    else
-    {
-        m_transferListWidget->applyStatusFilter(TorrentFilter::All);
-        m_transferListWidget->applyCategoryFilter(QString());
-        m_transferListWidget->applyTagFilter(std::nullopt);
-        m_transferListWidget->applyTrackerFilter({});
-    }
+    showFiltersSidebar(isFiltersSidebarVisible);
 
     // Start watching the executable for updates
     m_executableWatcher = new QFileSystemWatcher(this);
@@ -1200,11 +1190,21 @@ void MainWindow::showFiltersSidebar(const bool show)
         m_splitter->setStretchFactor(1, 1);
         m_splitter->setSizes({Preferences::instance()->getFiltersSidebarWidth()});
     }
-    else if (!show && m_transferListFiltersWidget)
+    else if (!show)
     {
-        saveSplitterSettings();
-        delete m_transferListFiltersWidget;
-        m_transferListFiltersWidget = nullptr;
+        if (m_transferListFiltersWidget)
+        {
+            saveSplitterSettings();
+            delete m_transferListFiltersWidget;
+            m_transferListFiltersWidget = nullptr;
+        }
+
+        // Nothing would tell the user that the list is filtered
+        m_transferListWidget->applyStatusFilter(TorrentFilter::All);
+        m_transferListWidget->applyCategoryFilter(QString());
+        m_transferListWidget->applyTagFilter(std::nullopt);
+        m_transferListWidget->applyTrackerFilter(std::nullopt);
+        m_transferListWidget->applyAnnounceStatusFilter(std::nullopt);
     }
 
 #ifdef Q_OS_MACOS

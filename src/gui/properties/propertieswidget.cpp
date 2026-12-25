@@ -102,6 +102,11 @@ PropertiesWidget::PropertiesWidget(QWidget *parent)
     connect(m_ui->selectNoneButton, &QPushButton::clicked, m_ui->filesList, &TorrentContentWidget::checkNone);
     connect(m_ui->stackedProperties, &QStackedWidget::currentChanged, this, &PropertiesWidget::loadDynamicData);
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentSavePathChanged, this, &PropertiesWidget::updateSavePath);
+    connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentMetadataReceived, this, [this](BitTorrent::Torrent *const torrent)
+    {
+        if (torrent == m_torrent)
+            loadTorrentInfos(torrent);
+    });
     connect(m_ui->filesList, &TorrentContentWidget::stateChanged, this, &PropertiesWidget::saveSettings);
 
     m_captions = {m_ui->labelDownloadedPieces, m_ui->labelProgressVal, m_ui->labelPiecesAvailability, m_ui->labelAverageAvailabilityVal};
@@ -287,7 +292,8 @@ void PropertiesWidget::clear()
 {
     qDebug("Clearing torrent properties");
     m_ui->labelSavePathVal->clear();
-    m_ui->labelSavePathVal->setToolTip({});
+    for (QLabel *label : {m_ui->labelSavePathVal, m_ui->labelInfohash2Val, m_ui->labelCommentVal, m_ui->labelCreatedByVal})
+        label->setToolTip({});
     m_ui->labelCreatedOnVal->clear();
     m_ui->labelTotalPiecesVal->clear();
     m_ui->labelPrivateVal->clear();
@@ -412,11 +418,13 @@ void PropertiesWidget::loadTorrentInfos(BitTorrent::Torrent *const torrent)
         // Comment
         const QString comment = m_torrent->comment();
         // Tooltips show the values that are wider than the pane and have no place to wrap at
-        m_ui->labelCommentVal->setToolTip(Qt::convertFromPlainText(comment));
+        if (!comment.isEmpty())
+            m_ui->labelCommentVal->setToolTip(Qt::convertFromPlainText(comment));
         m_ui->labelCommentVal->setText(comment.isEmpty() ? NO_VALUE : Utils::Misc::parseHtmlLinks(comment.toHtmlEscaped()));
 
         const QString creator = m_torrent->creator();
-        m_ui->labelCreatedByVal->setToolTip(Qt::convertFromPlainText(creator));
+        if (!creator.isEmpty())
+            m_ui->labelCreatedByVal->setToolTip(Qt::convertFromPlainText(creator));
         m_ui->labelCreatedByVal->setText(creator.isEmpty() ? NO_VALUE : creator);
 
         m_ui->labelPrivateVal->setText(m_torrent->isPrivate() ? tr("Yes") : tr("No"));

@@ -102,12 +102,12 @@ void BaseFilterWidget::setRowVisible(const int row, const bool visible)
 {
     if (item(row)->isHidden() == !visible)
         return;
+    if (!visible && (currentRow() == row))
+        return;
 
     item(row)->setHidden(!visible);
     // Keyboard navigation and search skip only the disabled rows
     item(row)->setFlags(visible ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
-    if (!visible && (currentRow() == row))
-        setCurrentRow(ALL_ROW, QItemSelectionModel::SelectCurrent);
     updateGeometry();
 }
 

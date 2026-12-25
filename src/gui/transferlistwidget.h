@@ -134,6 +134,7 @@ private:
     QModelIndexList mapToSource(const QModelIndexList &indexes) const;
     QModelIndex mapFromSource(const QModelIndex &index) const;
     bool loadSettings();
+    void fitNameColumn();
     QList<BitTorrent::Torrent *> getSelectedTorrents() const;
     void askAddTagsForSelection();
     void editTorrentTrackers();
@@ -147,7 +148,6 @@ private:
 
     TransferListModel *m_listModel = nullptr;
     TransferListSortModel *m_sortFilterModel = nullptr;
-    // New profile only: name column takes all the free space until the user changes the columns
     // Name column takes the free space until the user changes the columns
     SettingValue<bool> m_fitNameColumn {u"GUI/Qt6/TransferList/FitNameColumn"_s};
 };

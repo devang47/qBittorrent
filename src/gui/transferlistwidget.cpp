@@ -169,13 +169,13 @@ namespace
         return false;
     }
 
-    void removeTorrents(const QList<BitTorrent::Torrent *> &torrents, const bool isDeleteFileSelected)
+    void removeTorrents(const QList<BitTorrent::TorrentID> &torrentIDs, const bool isDeleteFileSelected)
     {
         auto *session = BitTorrent::Session::instance();
         const BitTorrent::TorrentRemoveOption removeOption = isDeleteFileSelected
                 ? BitTorrent::TorrentRemoveOption::RemoveContent : BitTorrent::TorrentRemoveOption::KeepContent;
-        for (const BitTorrent::Torrent *torrent : torrents)
-            session->removeTorrent(torrent->id(), removeOption);
+        for (const BitTorrent::TorrentID &torrentID : torrentIDs)
+            session->removeTorrent(torrentID, removeOption);
     }
 }
 
@@ -269,11 +269,13 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     connect(header(), &QWidget::customContextMenuRequested, this, &TransferListWidget::displayColumnHeaderMenu);
     connect(header(), &QHeaderView::sectionMoved, this, &TransferListWidget::saveSettings);
     connect(header(), &QHeaderView::sectionResized, this, &TransferListWidget::saveSettings);
-    connect(header(), &QHeaderView::sectionResized, this, [this]
+    connect(header(), &QHeaderView::sectionResized, this, [this](const int, const int oldSize, const int newSize)
     {
-        // user has changed the columns
-        if (isVisible())
-            m_fitNameColumn = false;
+        // Columns are also resized when they are shown or hidden
+        if ((oldSize == 0) || (newSize == 0))
+            QMetaObject::invokeMethod(this, &TransferListWidget::fitNameColumn, Qt::QueuedConnection);
+        else if (isVisible())
+            m_fitNameColumn = false;  // resized by user
     });
     connect(header(), &QHeaderView::sortIndicatorChanged, this, &TransferListWidget::saveSettings);
 
@@ -412,19 +414,19 @@ void TransferListWidget::setSelectedTorrentsLocation()
     fileDialog->setAttribute(Qt::WA_DeleteOnClose);
     fileDialog->setFileMode(QFileDialog::Directory);
     fileDialog->setOptions(QFileDialog::DontConfirmOverwrite | QFileDialog::ShowDirsOnly | QFileDialog::HideNameFilterDetails);
-    connect(fileDialog, &QDialog::accepted, this, [this, fileDialog]()
+    connect(fileDialog, &QDialog::accepted, this, [fileDialog, torrentIDs = extractIDs(torrents)]()
     {
-        const QList<BitTorrent::Torrent *> torrents = getSelectedTorrents();
-        if (torrents.isEmpty())
-            return;
-
         const Path newLocation {fileDialog->selectedFiles().constFirst()};
         if (!newLocation.exists())
             return;
 
         // Actually move storage
-        for (BitTorrent::Torrent *const torrent : torrents)
+        for (const BitTorrent::TorrentID &torrentID : torrentIDs)
         {
+            BitTorrent::Torrent *const torrent = BitTorrent::Session::instance()->getTorrent(torrentID);
+            if (!torrent)
+                continue;
+
             torrent->setAutoTMMEnabled(false);
             torrent->setSavePath(newLocation);
         }
@@ -500,17 +502,16 @@ void TransferListWidget::deleteSelectedTorrents(const bool deleteLocalFiles)
     {
         auto *dialog = new DeletionConfirmationDialog(this, torrents.size(), torrents[0]->name(), deleteLocalFiles);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(dialog, &DeletionConfirmationDialog::accepted, this, [this, dialog]()
+        connect(dialog, &DeletionConfirmationDialog::accepted, this, [dialog, torrentIDs = extractIDs(torrents)]()
         {
-            // Some torrents might be removed when waiting for user input, so refetch the torrent list
-            // NOTE: this will only work when dialog is modal
-            removeTorrents(getSelectedTorrents(), dialog->isRemoveContentSelected());
+            // Selection and filters can change when waiting for user input, so act only on the torrents the user was asked about
+            removeTorrents(torrentIDs, dialog->isRemoveContentSelected());
         });
         dialog->open();
     }
     else
     {
-        removeTorrents(torrents, deleteLocalFiles);
+        removeTorrents(extractIDs(torrents), deleteLocalFiles);
     }
 }
 
@@ -523,17 +524,16 @@ void TransferListWidget::deleteVisibleTorrents()
     {
         auto *dialog = new DeletionConfirmationDialog(this, torrents.size(), torrents[0]->name(), false);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(dialog, &DeletionConfirmationDialog::accepted, this, [this, dialog]()
+        connect(dialog, &DeletionConfirmationDialog::accepted, this, [dialog, torrentIDs = extractIDs(torrents)]()
         {
-            // Some torrents might be removed when waiting for user input, so refetch the torrent list
-            // NOTE: this will only work when dialog is modal
-            removeTorrents(getVisibleTorrents(), dialog->isRemoveContentSelected());
+            // Selection and filters can change when waiting for user input, so act only on the torrents the user was asked about
+            removeTorrents(torrentIDs, dialog->isRemoveContentSelected());
         });
         dialog->open();
     }
     else
     {
-        removeTorrents(torrents, false);
+        removeTorrents(extractIDs(torrents), false);
     }
 }
 
@@ -1488,8 +1488,12 @@ void TransferListWidget::selectionChanged(const QItemSelection &selected, const 
 void TransferListWidget::resizeEvent(QResizeEvent *event)
 {
     QTreeView::resizeEvent(event);
+    fitNameColumn();
+}
 
-    if (m_fitNameColumn)
+void TransferListWidget::fitNameColumn()
+{
+    if (m_fitNameColumn && !isColumnHidden(TransferListModel::TR_NAME))
     {
         const int otherColumnsWidth = header()->length() - columnWidth(TransferListModel::TR_NAME);
         setColumnWidth(TransferListModel::TR_NAME, std::max(MIN_NAME_WIDTH, (viewport()->width() - otherColumnsWidth)));

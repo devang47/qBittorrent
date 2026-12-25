@@ -53,7 +53,8 @@ public slots:
     void toggleFilter(bool checked);
 
 protected:
-    // Falls back to the first row if the current one becomes hidden
+    // Current row is never hidden, the list must not show other torrents by itself.
+    // It is hidden by the next update after the user selects another row.
     void setRowVisible(int row, bool visible);
 
 private slots:

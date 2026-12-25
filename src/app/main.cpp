@@ -178,6 +178,12 @@ namespace
 // Main
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_MACOS
+    // Bundled OpenSSL looks for the root certificates in the folder of the package manager it was built by
+    if (!qEnvironmentVariableIsSet("SSL_CERT_FILE"))
+        qputenv("SSL_CERT_FILE", "/etc/ssl/cert.pem");
+#endif
+
 #ifdef DISABLE_GUI
     setvbuf(stdout, nullptr, _IONBF, 0);
 #endif
