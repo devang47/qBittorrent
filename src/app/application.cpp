@@ -61,8 +61,10 @@
 #endif // Q_OS_WIN
 #ifdef Q_OS_MACOS
 #include <QAccessible>
+#include <QDeadlineTimer>
 #include <QFileOpenEvent>
 #include <QFontDatabase>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #endif // Q_OS_MACOS
@@ -867,6 +869,17 @@ int Application::exec()
     const QBtCommandLineParameters params = commandLineArgs();
     if (!params.torrentSources.isEmpty())
         m_paramsQueue.append(params);
+
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    // The event loop starts with finishing the launch of the application, which takes a while.
+    // A few torrents are restored in no time so show the main window before that.
+    const QDeadlineTimer deadline {200ms};
+    while (!BitTorrent::Session::instance()->isRestored() && !deadline.hasExpired())
+    {
+        QCoreApplication::sendPostedEvents();
+        QThread::usleep(200);
+    }
+#endif
 
     return BaseApplication::exec();
 }
