@@ -944,7 +944,8 @@ void MainWindow::closeEvent(QCloseEvent *e)
 
         // Qt keeps up to 3 full size images of the window (15 MB each for 1200x760 on a Retina display) even when
         // it is closed, so replace them with tiny ones. Qt creates the right ones when the window is shown again.
-        if (QBackingStore *const store = backingStore())
+        // The full screen animation may still need them.
+        if (QBackingStore *const store = backingStore(); store && !isFullScreen())
         {
             const QRect rect {0, 0, 1, 1};
             for (int i = 0; i < 3; ++i)
