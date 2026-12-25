@@ -208,5 +208,6 @@ private:
     TitleBarBackground *m_titleBarBackground = nullptr;
     QWidget *m_titleBarInset = nullptr;
     QLabel *m_titleLabel = nullptr;
+    QTimer *m_releaseBuffersTimer = nullptr;
 #endif
 };

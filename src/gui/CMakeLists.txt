@@ -1,4 +1,7 @@
 find_package(Qt6 ${minQt6Version} REQUIRED COMPONENTS Widgets Svg)
+if (APPLE AND (Qt6_VERSION VERSION_GREATER_EQUAL 6.10))
+    find_package(Qt6 ${minQt6Version} REQUIRED COMPONENTS GuiPrivate)
+endif()
 
 # CMAKE_AUTO_UI causes unnecessary rebuilds
 qt_wrap_ui(UI_HEADERS
@@ -256,6 +259,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     )
     target_link_libraries(qbt_gui PRIVATE
         objc
+        Qt::GuiPrivate
+        "-framework IOSurface"
         "-framework QuartzCore"
         "-framework UserNotifications"
     )

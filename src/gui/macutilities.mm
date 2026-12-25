@@ -31,16 +31,21 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
+#import <IOSurface/IOSurfaceRef.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 #include <objc/message.h>
 
+#include <QtGui/private/qimage_p.h>
+#include <QtGui/qpa/qplatformbackingstore.h>
+#include <QBackingStore>
 #include <QCoreApplication>
 #include <QMenu>
 #include <QPixmap>
 #include <QSize>
 #include <QString>
+#include <QThread>
 #include <QWidget>
 
 #include "base/logger.h"
@@ -289,6 +294,81 @@ namespace MacUtils
     void flushWindows()
     {
         [CATransaction flush];
+    }
+
+    void releaseSpareWindowBuffers(const QWidget *window, const bool keepOne)
+    {
+        QBackingStore *store = window->backingStore();
+        if (!store || store->size().isEmpty())
+            return;
+
+        // Qt paints to any buffer that isn't in use and replaces the buffer first if it has a wrong size.
+        // So make it replace the spare ones with tiny ones.
+        const auto selectBuffer = [store](const QSize &size) -> IOSurfaceRef
+        {
+            store->resize(size);
+            store->beginPaint({});
+            // the image is a view of the buffer
+            auto *image = static_cast<QImage *>(store->handle()->paintDevice());
+            auto surface = static_cast<IOSurfaceRef>(image->data_ptr()->cleanupInfo);
+            store->endPaint();
+            return surface;
+        };
+
+        const QSize size = store->size();
+        const QSize tinySize {1, 1};
+        // Qt selects another buffer the next time if this one is in use
+        IOSurfaceRef first = selectBuffer(keepOne ? size : tinySize);
+        IOSurfaceIncrementUseCount(first);
+        IOSurfaceRef second = selectBuffer(tinySize);
+        if (keepOne)
+        {
+            // Qt prefers the last selected buffer
+            IOSurfaceIncrementUseCount(second);
+            IOSurfaceDecrementUseCount(first);
+            selectBuffer(size);
+            IOSurfaceDecrementUseCount(second);
+        }
+        else
+        {
+            IOSurfaceDecrementUseCount(first);
+            store->resize(size);
+        }
+    }
+
+    void beginHidingWindow(const QWidget *window)
+    {
+        NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+        QBackingStore *store = window->backingStore();
+        // The full screen animation needs the image
+        if (!store || !nsWindow.visible || window->isFullScreen())
+            return;
+
+        // The window server keeps the last image of a window even when it isn't on the screen anymore, so replace it
+        // before that. The wrong size also makes Qt paint the whole window when it is shown again.
+        const QRect rect {0, 0, 1, 1};
+        nsWindow.alphaValue = 0;
+        store->resize(rect.size());
+        store->beginPaint(rect);
+        store->endPaint();
+        store->flush(rect);
+        [CATransaction flush];
+        // Wait until the window server gets it, there is no notification about that. It takes a frame at most
+        QThread::msleep(30);
+    }
+
+    void endHidingWindow(const QWidget *window)
+    {
+        [reinterpret_cast<NSView *>(window->winId()) window].alphaValue = 1;
+    }
+
+    void releaseBuffersWhenAppIsHidden(const QWidget *window)
+    {
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserverForName:NSApplicationWillHideNotification object:nil queue:nil
+            usingBlock:^(NSNotification *) { beginHidingWindow(window); }];
+        [center addObserverForName:NSApplicationDidHideNotification object:nil queue:nil
+            usingBlock:^(NSNotification *) { endHidingWindow(window); }];
     }
 
     void setTitleBarHostsToolBar(const QWidget *window, const bool value)

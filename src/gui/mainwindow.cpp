@@ -36,7 +36,6 @@
 
 #include <QAction>
 #include <QActionGroup>
-#include <QBackingStore>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDebug>
@@ -106,6 +105,8 @@ namespace
     const int MIN_SIDEBAR_WIDTH = 120;
 
 #ifdef Q_OS_MACOS
+    const std::chrono::milliseconds PAINT_PAUSE_INTERVAL = 300ms;
+    const std::chrono::milliseconds IDLE_WINDOW_INTERVAL = 5s;
     const int TITLE_BAR_HEIGHT = 52;
     const int WINDOW_BUTTONS_WIDTH = 84;
 
@@ -218,7 +219,26 @@ MainWindow::MainWindow(IGUIApplication *app, const WindowState initialState, con
     }
 #endif
 
+#ifdef Q_OS_MACOS
+    // Painting several frames in a row, e.g. when scrolling, takes 3 buffers and updating the transfer list takes 2.
+    // Creating a buffer is slow, so free the last one only when nothing changes for some time
+    m_releaseBuffersTimer = new QTimer(this);
+    m_releaseBuffersTimer->setSingleShot(true);
+    connect(m_releaseBuffersTimer, &QTimer::timeout, this, [this]
+    {
+        const bool isIdle = (m_releaseBuffersTimer->intervalAsDuration() == IDLE_WINDOW_INTERVAL);
+        MacUtils::releaseSpareWindowBuffers(this, !isIdle);
+        if (!isIdle)
+            m_releaseBuffersTimer->start(IDLE_WINDOW_INTERVAL);
+    });
+#endif
+
     m_ui->setupUi(this);
+
+#ifdef Q_OS_MACOS
+    windowHandle()->installEventFilter(this);
+    MacUtils::releaseBuffersWhenAppIsHidden(this);
+#endif
 
     Preferences *const pref = Preferences::instance();
     m_displaySpeedInTitle = pref->speedInTitleBar();
@@ -948,23 +968,10 @@ void MainWindow::closeEvent(QCloseEvent *e)
 #ifdef Q_OS_MACOS
     if (!m_forceExit)
     {
+        MacUtils::beginHidingWindow(this);
         hide();
-
-        // Qt keeps up to 3 full size images of the window (15 MB each for 1200x760 on a Retina display) even when
-        // it is closed, so replace them with tiny ones. Qt creates the right ones when the window is shown again.
-        // The full screen animation may still need them.
-        if (QBackingStore *const store = backingStore(); store && !isFullScreen())
-        {
-            const QRect rect {0, 0, 1, 1};
-            for (int i = 0; i < 3; ++i)
-            {
-                store->resize(rect.size());
-                store->beginPaint(rect);
-                store->endPaint();
-                store->flush(rect);
-            }
-        }
-
+        MacUtils::endHidingWindow(this);
+        m_releaseBuffersTimer->start(PAINT_PAUSE_INTERVAL);
         e->ignore();
         return;
     }
@@ -1031,6 +1038,9 @@ bool MainWindow::event(QEvent *e)
     case QEvent::WindowStateChange:
         // the sidebar must get its final geometry first
         QMetaObject::invokeMethod(this, &MainWindow::updateTitleBar, Qt::QueuedConnection);
+        break;
+    case QEvent::UpdateRequest:
+        m_releaseBuffersTimer->start(PAINT_PAUSE_INTERVAL);
         break;
     default:
         break;
@@ -1118,6 +1128,9 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     case QEvent::HideToParent:
         if (!qobject_cast<QToolButton *>(watched))
             updateTitleBar();
+        break;
+    case QEvent::Expose:
+        m_releaseBuffersTimer->start(PAINT_PAUSE_INTERVAL);
         break;
     default:
         break;
