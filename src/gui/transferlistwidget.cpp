@@ -66,7 +66,6 @@
 #include "speedlimitdialog.h"
 #include "torrentcategorydialog.h"
 #include "torrentcontentlayoutdialog.h"
-#include "torrentcreatordialog.h"
 #include "torrentoptionsdialog.h"
 #include "trackerentriesdialog.h"
 #include "transferlistdelegate.h"
@@ -1549,37 +1548,10 @@ void TransferListWidget::dropEvent(QDropEvent *event)
         }
     }
 
-    // differentiate ".torrent" files/links & magnet links from others
-    QStringList torrentFiles, otherFiles;
-    torrentFiles.reserve(files.size());
-    otherFiles.reserve(files.size());
     for (const QString &file : asConst(files))
     {
         if (Utils::Misc::isTorrentLink(file))
-            torrentFiles << file;
-        else
-            otherFiles << file;
-    }
-
-    // Download torrents
-    if (!torrentFiles.isEmpty())
-    {
-        for (const QString &file : asConst(torrentFiles))
             app()->addTorrentManager()->addTorrent(file);
-
-        return;
-    }
-
-    // Create torrent
-    for (const QString &file : asConst(otherFiles))
-    {
-        auto torrentCreator = new TorrentCreatorDialog(this, Path(file));
-        torrentCreator->setAttribute(Qt::WA_DeleteOnClose);
-        torrentCreator->show();
-
-        // currently only handle the first entry
-        // this is a stub that can be expanded later to create many torrents at once
-        break;
     }
 }
 

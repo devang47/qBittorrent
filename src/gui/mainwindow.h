@@ -33,7 +33,6 @@
 #include <QPointer>
 
 #include "base/bittorrent/torrent.h"
-#include "base/logger.h"
 #include "base/settingvalue.h"
 #include "guiapplicationcomponent.h"
 #include "windowstate.h"
@@ -43,26 +42,19 @@ class QFileSystemWatcher;
 class QLabel;
 class QSplitter;
 class QString;
-class QTabWidget;
 class QTimer;
 
 class AboutDialog;
 class DownloadFromURLDialog;
-class ExecutionLogWidget;
 class LineEdit;
 class OptionsDialog;
 class PowerManagement;
 class PropertiesWidget;
-class RSSWidget;
-class SearchWidget;
 class StatsDialog;
 class StatusBar;
 class TitleBarBackground;
-class TorrentCreatorDialog;
 class TransferListFiltersWidget;
 class TransferListWidget;
-
-struct PluginInfo;
 
 #ifdef Q_OS_MACOS
 namespace MacUtils
@@ -71,11 +63,6 @@ namespace MacUtils
     class StatusItem;
 }
 #endif
-
-namespace Net
-{
-    struct DownloadResult;
-}
 
 namespace Ui
 {
@@ -95,12 +82,6 @@ public:
     TransferListWidget *transferListWidget() const;
     PropertiesWidget *propertiesWidget() const;
 
-    // ExecutionLog properties
-    bool isExecutionLogEnabled() const;
-    void setExecutionLogEnabled(bool value);
-    Log::MsgTypes executionLogMsgTypes() const;
-    void setExecutionLogMsgTypes(Log::MsgTypes value);
-
     // Misc properties
     bool isDownloadTrackerFavicon() const;
     void setDownloadTrackerFavicon(bool value);
@@ -116,19 +97,11 @@ private slots:
     void saveSettings() const;
     void loadSettings();
     void saveSplitterSettings() const;
-    void tabChanged(int newTab);
-    bool defineUILockPassword();
-    void clearUILockPassword();
-    bool unlockUI();
     void notifyOfUpdate(const QString &);
     void showConnectionSettings();
     void minimizeWindow();
     // Keyboard shortcuts
     void createKeyboardShortcuts();
-    void displayTransferTab() const;
-    void displaySearchTab();
-    void displayRSSTab();
-    void displayExecutionLogTab();
     void toggleFocusBetweenLineEdits();
     void loadSessionStats();
     void reloadTorrentStats(const QList<BitTorrent::Torrent *> &torrents);
@@ -137,27 +110,14 @@ private slots:
     void toggleAlternativeSpeeds();
 
     void addToolbarContextMenu();
-    void manageCookies();
-#ifdef ENABLE_PLUGINS
-    void managePlugins();
-#endif
 
     void downloadFromURLList(const QStringList &urlList);
     void updateAltSpeedsBtn(bool alternative);
-    void updateNbTorrents();
-    void handleRSSUnreadCountUpdated(int count);
 
-    void on_actionSearchWidget_triggered();
-    void on_actionRSSReader_triggered();
     void on_actionSpeedInTitleBar_triggered();
     void on_actionTopToolBar_triggered();
     void on_actionShowStatusbar_triggered();
     void on_actionShowFiltersSidebar_triggered(bool checked);
-    void on_actionExecutionLogs_triggered(bool checked);
-    void on_actionNormalMessages_triggered(bool checked);
-    void on_actionInformationMessages_triggered(bool checked);
-    void on_actionWarningMessages_triggered(bool checked);
-    void on_actionCriticalMessages_triggered(bool checked);
     void on_actionAutoExit_toggled(bool);
     void on_actionAutoSuspend_toggled(bool);
     void on_actionAutoHibernate_toggled(bool);
@@ -165,14 +125,11 @@ private slots:
     void on_actionAutoReboot_toggled(bool);
     void on_actionAbout_triggered();
     void on_actionStatistics_triggered();
-    void on_actionCreateTorrent_triggered();
     void on_actionOptions_triggered();
     void on_actionSetGlobalSpeedLimits_triggered();
-    void on_actionDocumentation_triggered() const;
     void on_actionOpen_triggered();
     void on_actionDownloadFromURL_triggered();
     void on_actionExit_triggered();
-    void on_actionLock_triggered();
     // Check for non-stopped downloading or seeding torrents and prevent system suspend/sleep according to preferences
     void updatePowerManagementState() const;
 
@@ -187,9 +144,6 @@ private slots:
 #else
     void toggleVisibility();
 #endif
-#ifdef Q_OS_WIN
-    void pythonDownloadFinished(const Net::DownloadResult &result);
-#endif
 
 private:
     void populateDesktopIntegrationMenu();
@@ -202,9 +156,6 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void updateTitleBar();
 #endif
-    void displayRSSTab(bool enable);
-    void displaySearchTab(bool enable);
-    void createTorrentTriggered(const Path &path);
     void showStatusBar(bool show);
     void showFiltersSidebar(bool show);
     void addFilterOptions(QMenu *menu);
@@ -212,17 +163,6 @@ private:
     void applyTransferListFilter();
     void refreshWindowTitle();
     void refreshTrayIconTooltip();
-
-#ifdef Q_OS_WIN
-    void installPython();
-    bool verifyPythonInstaller(const Path &installerPath) const;
-#endif
-
-#ifdef ENABLE_PLUGINS
-    void populatePluginsMenu();
-    void addPluginsMenuItem(const PluginInfo &pluginInfo);
-    void removePluginsMenuItem(const QString &pluginID);
-#endif
 
     Ui::MainWindow *m_ui = nullptr;
 
@@ -234,12 +174,10 @@ private:
 
     QFileSystemWatcher *m_executableWatcher = nullptr;
     // GUI related
-    QPointer<QTabWidget> m_tabs;
     QPointer<StatusBar> m_statusBar;
     QPointer<OptionsDialog> m_options;
     QPointer<AboutDialog> m_aboutDlg;
     QPointer<StatsDialog> m_statsDlg;
-    QPointer<TorrentCreatorDialog> m_createTorrentDlg;
     QPointer<DownloadFromURLDialog> m_downloadFromURLDialog;
 
     QPointer<QMenu> m_trayIconMenu;
@@ -249,25 +187,17 @@ private:
     PropertiesWidget *m_propertiesWidget = nullptr;
     bool m_displaySpeedInTitle = false;
     bool m_forceExit = false;
-    bool m_uiLocked = false;
-    bool m_unlockDlgShowing = false;
     LineEdit *m_columnFilterEdit = nullptr;
-    QAction *m_columnFilterAction = nullptr;
     int m_filterColumn = 0;
     // Widgets
     QAction *m_queueSeparatorMenu = nullptr;
     QSplitter *m_splitter = nullptr;
-    QPointer<SearchWidget> m_searchWidget;
-    QPointer<RSSWidget> m_rssWidget;
-    QPointer<ExecutionLogWidget> m_executionLog;
     // Power Management
     PowerManagement *m_pwr = nullptr;
     QTimer *m_preventTimer = nullptr;
     QMenu *m_toolbarMenu = nullptr;
 
-    SettingValue<bool> m_storeExecutionLogEnabled;
     SettingValue<bool> m_storeDownloadTrackerFavicon;
-    CachedSettingValue<Log::MsgTypes> m_storeExecutionLogTypes;
 
 #ifdef Q_OS_MACOS
     std::unique_ptr<MacUtils::Badger> m_badger;
@@ -276,6 +206,4 @@ private:
     QWidget *m_titleBarInset = nullptr;
     QLabel *m_titleLabel = nullptr;
 #endif
-
-    QHash<QString, QAction *> m_pluginActions;
 };
