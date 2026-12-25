@@ -51,8 +51,6 @@ namespace MacUtils
     Badger::Badger()
         : m_impl(std::make_unique<Impl>())
     {
-        m_impl->view = [[BadgeView alloc] init];
-        NSApp.dockTile.contentView = m_impl->view;
     }
 
     Badger::~Badger() = default;
@@ -62,6 +60,15 @@ namespace MacUtils
         const bool isShown = (dlRate > 0) || (ulRate > 0);
         if (isShown && m_impl->isShown && !m_impl->lastUpdateTimer.hasExpired(UPDATE_INTERVAL.count()))
             return;
+
+        if (!m_impl->view)
+        {
+            if (!isShown)
+                return;
+
+            m_impl->view = [[BadgeView alloc] init];
+            NSApp.dockTile.contentView = m_impl->view;
+        }
 
         m_impl->isShown = isShown;
         m_impl->lastUpdateTimer.start();
