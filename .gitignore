@@ -42,3 +42,4 @@ src/icons/skin/build-icons/icons/*.png
 # CMake build directory
 build/
 build-release/
+build-test/
