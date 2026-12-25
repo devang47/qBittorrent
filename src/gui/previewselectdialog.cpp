@@ -201,10 +201,10 @@ void PreviewSelectDialog::showEvent(QShowEvent *event)
     }
 
     // Default size, have to be called after show(), because width is needed
-    // Set Name column width to 60% of TreeView
+    // Set Name column width to 50% of TreeView
     if (!m_headerStateInitialized)
     {
-        const int nameSize = (m_ui->previewList->size().width() * 0.6);
+        const int nameSize = (m_ui->previewList->size().width() * 0.5);
         m_ui->previewList->header()->resizeSection(0, nameSize);
         m_headerStateInitialized = true;
     }

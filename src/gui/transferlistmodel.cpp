@@ -567,6 +567,8 @@ QVariant TransferListModel::data(const QModelIndex &index, const int role) const
         switch (index.column())
         {
         case TR_NAME:
+            // status is shown in the same cell and can be elided too, e.g. long error message
+            return QString(displayValue(torrent, TR_NAME) + u'\n' + displayValue(torrent, TR_STATUS));
         case TR_STATUS:
         case TR_CATEGORY:
         case TR_TAGS:
@@ -577,6 +579,10 @@ QVariant TransferListModel::data(const QModelIndex &index, const int role) const
         case TR_INFOHASH_V2:
             return displayValue(torrent, index.column());
         }
+        break;
+    case Qt::AccessibleDescriptionRole:
+        if (index.column() == TR_NAME)
+            return displayValue(torrent, TR_STATUS);
         break;
     case Qt::TextAlignmentRole:
         switch (index.column())

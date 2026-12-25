@@ -29,62 +29,73 @@
 
 #include "progressbarpainter.h"
 
+#include <algorithm>
+
+#include <QApplication>
 #include <QPainter>
 #include <QPalette>
-#include <QStyleOptionProgressBar>
+#include <QStyle>
 #include <QStyleOptionViewItem>
 
-#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS))
-#include <QProxyStyle>
-#endif
-
 #include "base/global.h"
-#include "gui/uithememanager.h"
+#include "uistyle.h"
+#include "uithememanager.h"
+
+namespace
+{
+    const int BAR_HEIGHT = 5;
+    const int MIN_BAR_WIDTH = 24;
+    const int SPACING = 8;
+}
 
 ProgressBarPainter::ProgressBarPainter(QObject *parent)
     : QObject(parent)
 {
-#if (defined(Q_OS_WIN) || defined(Q_OS_MACOS))
-    auto *fusionStyle = new QProxyStyle(u"fusion"_s);
-    fusionStyle->setParent(&m_dummyProgressBar);
-    m_dummyProgressBar.setStyle(fusionStyle);
-#endif
-
     applyUITheme();
     connect(UIThemeManager::instance(), &UIThemeManager::themeChanged, this, &ProgressBarPainter::applyUITheme);
 }
 
 void ProgressBarPainter::paint(QPainter *painter, const QStyleOptionViewItem &option, const QString &text, const int progress, const QColor &color) const
 {
-    QStyleOptionProgressBar styleOption;
-    styleOption.initFrom(&m_dummyProgressBar);
-    // QStyleOptionProgressBar fields
-    styleOption.maximum = 100;
-    styleOption.minimum = 0;
-    styleOption.progress = progress;
-    styleOption.text = text;
-    styleOption.textVisible = true;
-    // QStyleOption fields
-    styleOption.rect = option.rect.adjusted(0, 1, 0, -1);
-    // Qt 6 requires QStyle::State_Horizontal to be set for correctly drawing horizontal progress bar
-    styleOption.state = option.state | QStyle::State_Horizontal;
-
+    const QStyle *style = option.widget ? option.widget->style() : QApplication::style();
     const bool isEnabled = option.state.testFlag(QStyle::State_Enabled);
-    styleOption.palette.setCurrentColorGroup(isEnabled ? QPalette::Active : QPalette::Disabled);
+    // Bar in its regular color isn't visible on the accent color, selection of inactive window is gray
+    const bool isHighlighted = option.state.testFlag(QStyle::State_Selected) && option.state.testFlag(QStyle::State_Active);
 
-    if (color.isValid())
+    QPalette palette = option.palette;
+    if (!isEnabled)
+        palette.setCurrentColorGroup(QPalette::Disabled);
+    if (isHighlighted)
+        palette.setColor(QPalette::Text, palette.color(QPalette::HighlightedText));
+
+    const QColor textColor = palette.color(QPalette::Text);
+    QColor barColor = textColor;
+    if (isEnabled && !isHighlighted)
     {
-        styleOption.palette.setColor(QPalette::Highlight, color);
+        if (color.isValid())
+            barColor = color;
+        else
+            barColor = m_chunkColor.isValid() ? m_chunkColor : palette.color(QPalette::Accent);
     }
-    else if (m_chunkColor.isValid())
-    {
-        styleOption.palette.setColor(QPalette::Highlight, m_chunkColor);
-    }
+
+    const QRect rect = option.rect.adjusted(MARGIN, 0, -MARGIN, 0);
+    // Reserve the same space in all rows, so that the bars have the same length
+    const int textWidth = std::max(option.fontMetrics.horizontalAdvance(u"99.9%"_s), option.fontMetrics.horizontalAdvance(text));
+    const int barWidth = rect.width() - textWidth - SPACING;
 
     painter->save();
-    const QStyle *style = m_dummyProgressBar.style();
     style->drawPrimitive(QStyle::PE_PanelItemViewItem, &option, painter, option.widget);
-    style->drawControl(QStyle::CE_ProgressBar, &styleOption, painter, &m_dummyProgressBar);
+
+    if (barWidth >= MIN_BAR_WIDTH)
+    {
+        const QRect barRect {rect.left(), (rect.top() + ((rect.height() - BAR_HEIGHT) / 2)), barWidth, BAR_HEIGHT};
+        UIStyle::paintProgress(painter, QStyle::visualRect(option.direction, rect, barRect), (progress / 100.0), barColor, palette);
+    }
+
+    painter->setFont(option.font);
+    painter->setPen(textColor);
+    painter->drawText(rect, (QStyle::visualAlignment(option.direction, Qt::AlignRight) | Qt::AlignVCenter | Qt::TextSingleLine)
+            , option.fontMetrics.elidedText(text, option.textElideMode, rect.width()));
     painter->restore();
 }
 

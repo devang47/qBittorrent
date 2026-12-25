@@ -31,8 +31,9 @@
 
 #include <QColor>
 #include <QObject>
-#include <QProgressBar>
 
+class QPainter;
+class QString;
 class QStyleOptionViewItem;
 
 class ProgressBarPainter : public QObject
@@ -41,6 +42,8 @@ class ProgressBarPainter : public QObject
     Q_DISABLE_COPY_MOVE(ProgressBarPainter)
 
 public:
+    static const int MARGIN = 4; // left and right of the bar with its text
+
     explicit ProgressBarPainter(QObject *parent = nullptr);
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QString &text, int progress, const QColor &color = {}) const;
@@ -49,6 +52,4 @@ private:
     void applyUITheme();
 
     QColor m_chunkColor;
-    // for painting progressbar with stylesheet option, a dummy progress bar is required
-    QProgressBar m_dummyProgressBar;
 };

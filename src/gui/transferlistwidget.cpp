@@ -39,6 +39,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QSet>
 #include <QShortcut>
@@ -71,6 +72,7 @@
 #include "transferlistdelegate.h"
 #include "transferlistsortmodel.h"
 #include "tristateaction.h"
+#include "uistyle.h"
 #include "uithememanager.h"
 #include "utils.h"
 #include "utils/keysequence.h"
@@ -82,6 +84,66 @@
 
 namespace
 {
+    const int MIN_NAME_WIDTH = 220;
+    const int SORT_INDICATOR_SPACE = 12;
+
+    // Plain header without the dividers of the native one
+    class HeaderView final : public QHeaderView
+    {
+    public:
+        explicit HeaderView(QWidget *parent)
+            : QHeaderView(Qt::Horizontal, parent)
+        {
+            // same as the default header of `QTreeView`
+            setSectionsMovable(true);
+            setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+            setMinimumHeight(26);
+        }
+
+    private:
+        void paintEvent(QPaintEvent *event) override
+        {
+            QHeaderView::paintEvent(event);
+
+            QPainter painter {viewport()};
+            painter.fillRect(0, (viewport()->height() - 1), viewport()->width(), 1, UIStyle::separator(palette()));
+        }
+
+        void paintSection(QPainter *painter, const QRect &rect, const int logicalIndex) const override
+        {
+            QStyleOptionHeaderV2 option;
+            initStyleOption(&option);
+            option.rect = rect;
+            initStyleOptionForIndex(&option, logicalIndex);
+
+            painter->fillRect(rect, palette().base());
+
+            const bool isSorted = (option.sortIndicator != QStyleOptionHeader::None);
+            const Qt::Alignment alignment = QStyle::visualAlignment(option.direction, option.textAlignment);
+            const QRect contentRect = rect.adjusted(TransferListDelegate::CELL_PADDING, 0, -TransferListDelegate::CELL_PADDING, 0);
+
+            painter->save();
+            painter->setFont(UIStyle::smallFont(font()));
+            painter->setPen(option.state.testFlag(QStyle::State_Sunken) ? palette().color(QPalette::Text) : UIStyle::secondaryText(palette()));
+
+            const int textWidth = contentRect.width() - (isSorted ? SORT_INDICATOR_SPACE : 0);
+            QRect textRect;
+            painter->drawText(contentRect, (alignment | Qt::TextSingleLine), painter->fontMetrics().elidedText(option.text, textElideMode(), textWidth), &textRect);
+
+            if (isSorted)
+            {
+                // Placed next to the text, at the side that has free space
+                const qreal x = alignment.testFlag(Qt::AlignRight) ? (textRect.left() - 10) : (textRect.right() + 5);
+                const qreal y = rect.center().y() + 0.5;
+                const qreal offset = (sortIndicatorOrder() == Qt::AscendingOrder) ? 1.5 : -1.5;
+                painter->setRenderHint(QPainter::Antialiasing);
+                painter->drawPolyline(QPolygonF({{x, (y + offset)}, {(x + 3), (y - offset)}, {(x + 6), (y + offset)}}));
+            }
+            painter->restore();
+        }
+    };
+
     QList<BitTorrent::TorrentID> extractIDs(const QList<BitTorrent::Torrent *> &torrents)
     {
         QList<BitTorrent::TorrentID> torrentIDs;
@@ -120,6 +182,8 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     , m_listModel {new TransferListModel(this)}
     , m_sortFilterModel {new TransferListSortModel(this)}
 {
+    setHeader(new HeaderView(this));
+
     // Load settings
     const bool columnLoaded = loadSettings();
 
@@ -135,6 +199,7 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     setModel(m_sortFilterModel);
 
     // Visual settings
+    setFrameShape(QFrame::NoFrame);
     setUniformRowHeights(true);
     setRootIsDecorated(false);
     setAllColumnsShowFocus(true);
@@ -145,6 +210,7 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     setAcceptDrops(true);
     setDragDropMode(QAbstractItemView::DropOnly);
     setDropIndicatorShown(true);
+    viewport()->setAttribute(Qt::WA_Hover);
 #if defined(Q_OS_MACOS)
     setAttribute(Qt::WA_MacShowFocusRect, false);
     new MacOSShiftClickHandler(this);
@@ -153,33 +219,21 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     header()->setStretchLastSection(false);
     header()->setTextElideMode(Qt::ElideRight);
 
-    // Default hidden columns
+    // Default columns. The second line of the name column shows status, size, ETA and ratio
     if (!columnLoaded)
     {
-        setColumnHidden(TransferListModel::TR_CREATE_DATE, true);
-        setColumnHidden(TransferListModel::TR_ADD_DATE, true);
-        setColumnHidden(TransferListModel::TR_SEED_DATE, true);
-        setColumnHidden(TransferListModel::TR_UPLIMIT, true);
-        setColumnHidden(TransferListModel::TR_DLLIMIT, true);
-        setColumnHidden(TransferListModel::TR_TRACKER, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_DOWNLOADED, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_UPLOADED, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_DOWNLOADED_SESSION, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_UPLOADED_SESSION, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_LEFT, true);
-        setColumnHidden(TransferListModel::TR_TIME_ELAPSED, true);
-        setColumnHidden(TransferListModel::TR_SAVE_PATH, true);
-        setColumnHidden(TransferListModel::TR_DOWNLOAD_PATH, true);
-        setColumnHidden(TransferListModel::TR_INFOHASH_V1, true);
-        setColumnHidden(TransferListModel::TR_INFOHASH_V2, true);
-        setColumnHidden(TransferListModel::TR_COMPLETED, true);
-        setColumnHidden(TransferListModel::TR_RATIO_LIMIT, true);
-        setColumnHidden(TransferListModel::TR_POPULARITY, true);
-        setColumnHidden(TransferListModel::TR_SEEN_COMPLETE_DATE, true);
-        setColumnHidden(TransferListModel::TR_LAST_ACTIVITY, true);
-        setColumnHidden(TransferListModel::TR_TOTAL_SIZE, true);
-        setColumnHidden(TransferListModel::TR_REANNOUNCE, true);
-        setColumnHidden(TransferListModel::TR_PRIVATE, true);
+        for (int i = 0; i < TransferListModel::NB_COLUMNS; ++i)
+        {
+            const bool isDefault = (i == TransferListModel::TR_QUEUE_POSITION) || (i == TransferListModel::TR_NAME)
+                    || (i == TransferListModel::TR_PROGRESS) || (i == TransferListModel::TR_DLSPEED) || (i == TransferListModel::TR_UPSPEED);
+            setColumnHidden(i, !isDefault);
+        }
+        setColumnWidth(TransferListModel::TR_QUEUE_POSITION, 48);
+        setColumnWidth(TransferListModel::TR_NAME, 300);
+        setColumnWidth(TransferListModel::TR_PROGRESS, 160);
+        setColumnWidth(TransferListModel::TR_DLSPEED, 100);
+        setColumnWidth(TransferListModel::TR_UPSPEED, 100);
+        m_fitNameColumn = true;
     }
 
     //Ensure that at least one column is visible at all times
@@ -213,6 +267,12 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     connect(header(), &QWidget::customContextMenuRequested, this, &TransferListWidget::displayColumnHeaderMenu);
     connect(header(), &QHeaderView::sectionMoved, this, &TransferListWidget::saveSettings);
     connect(header(), &QHeaderView::sectionResized, this, &TransferListWidget::saveSettings);
+    connect(header(), &QHeaderView::sectionResized, this, [this]
+    {
+        // user has changed the columns
+        if (isVisible())
+            m_fitNameColumn = false;
+    });
     connect(header(), &QHeaderView::sortIndicatorChanged, this, &TransferListWidget::saveSettings);
 
     const auto *editHotkey = new QShortcut(Qt::Key_F2, this, nullptr, nullptr, Qt::WidgetShortcut);
@@ -1410,6 +1470,29 @@ void TransferListWidget::saveSettings()
 bool TransferListWidget::loadSettings()
 {
     return header()->restoreState(Preferences::instance()->getTransHeaderState());
+}
+
+void TransferListWidget::selectionChanged(const QItemSelection &selected, const QItemSelection &deselected)
+{
+    QTreeView::selectionChanged(selected, deselected);
+
+    // Row background also covers the area next to the last column, but base class updates only the columns
+    const QRect viewportRect = viewport()->rect();
+    const QRect emptyRect = viewportRect.adjusted((header()->length() - header()->offset()), 0, 0, 0);
+    if (!emptyRect.isEmpty())
+        viewport()->update(QStyle::visualRect(layoutDirection(), viewportRect, emptyRect));
+}
+
+void TransferListWidget::resizeEvent(QResizeEvent *event)
+{
+    QTreeView::resizeEvent(event);
+
+    if (m_fitNameColumn)
+    {
+        const int otherColumnsWidth = header()->length() - columnWidth(TransferListModel::TR_NAME);
+        setColumnWidth(TransferListModel::TR_NAME, std::max(MIN_NAME_WIDTH, (viewport()->width() - otherColumnsWidth)));
+        m_fitNameColumn = true;
+    }
 }
 
 void TransferListWidget::dragEnterEvent(QDragEnterEvent *event)
