@@ -231,7 +231,9 @@ void StatusBar::updateConnectionStatus()
         details = u"<i>%1</i>"_s.arg(tr("No direct connections. This may indicate network configuration problems."));
     }
 
-    m_connecStatusLblIcon->setIcon(UIThemeManager::instance()->getIcon(iconId));
+    // Setting the same icon would repaint the status bar at every refresh
+    if (const QIcon icon = UIThemeManager::instance()->getIcon(iconId); icon.cacheKey() != m_connecStatusLblIcon->icon().cacheKey())
+        m_connecStatusLblIcon->setIcon(icon);
     m_connecStatusLblIcon->setText(text);
     m_connecStatusLblIcon->setToolTip(u"<b>%1</b><br>%2"_s.arg(tr("Connection Status:"), details));
 }

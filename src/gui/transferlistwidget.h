@@ -32,6 +32,7 @@
 #include <functional>
 
 #include <QtContainerFwd>
+#include <QHash>
 #include <QTreeView>
 
 #include "base/bittorrent/infohash.h"
@@ -116,6 +117,8 @@ private slots:
     void displayColumnHeaderMenu();
     void currentChanged(const QModelIndex &current, const QModelIndex &previous) override;
     void selectionChanged(const QItemSelection &selected, const QItemSelection &deselected) override;
+    void dataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles = {}) override;
+    void rowsAboutToBeRemoved(const QModelIndex &parent, int start, int end) override;
     void setSelectedTorrentsSuperSeeding(bool enabled) const;
     void setSelectedTorrentsSequentialDownload(bool enabled) const;
     void setSelectedFirstLastPiecePrio(bool enabled) const;
@@ -124,6 +127,7 @@ private slots:
     void saveSettings();
 
 private:
+    void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     void resizeEvent(QResizeEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragMoveEvent(QDragMoveEvent *event) override;
@@ -148,6 +152,8 @@ private:
 
     TransferListModel *m_listModel = nullptr;
     TransferListSortModel *m_sortFilterModel = nullptr;
+    // Painted torrents and the hashes of what was shown at the last update
+    mutable QHash<const BitTorrent::Torrent *, size_t> m_paintedTorrents;
     // Name column takes the free space until the user changes the columns
     SettingValue<bool> m_fitNameColumn {u"GUI/Qt6/TransferList/FitNameColumn"_s};
 };

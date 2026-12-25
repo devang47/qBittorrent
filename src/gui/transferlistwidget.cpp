@@ -1485,6 +1485,58 @@ void TransferListWidget::selectionChanged(const QItemSelection &selected, const 
         viewport()->update(QStyle::visualRect(layoutDirection(), viewportRect, emptyRect));
 }
 
+void TransferListWidget::dataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles)
+{
+    if (!roles.isEmpty())
+    {
+        QTreeView::dataChanged(topLeft, bottomRight, roles);
+        return;
+    }
+
+    if (m_paintedTorrents.size() > 200)
+    {
+        // Most of them are scrolled out of the view
+        m_paintedTorrents.clear();
+        viewport()->update();
+    }
+
+    // All the active torrents are updated every time, even when there is nothing new to show.
+    // The window needs less memory while it isn't repainted
+    const auto *delegate = static_cast<const TransferListDelegate *>(itemDelegate());
+    for (int row = topLeft.row(); row <= bottomRight.row(); ++row)
+    {
+        const QModelIndex index = topLeft.siblingAtRow(row);
+        const auto iter = m_paintedTorrents.find(m_listModel->torrentHandle(mapToSource(index)));
+        if (iter == m_paintedTorrents.end())
+            continue;  // current data will be used when it is painted
+
+        size_t hash = qHashMulti(0, delegate->detailsText(index), index.data(Qt::ForegroundRole).value<QColor>().rgba());
+        for (int column = 0; column < TransferListModel::NB_COLUMNS; ++column)
+        {
+            if (!isColumnHidden(column))
+                hash = qHashMulti(hash, index.siblingAtColumn(column).data().toString());
+        }
+
+        if (*iter != hash)
+        {
+            *iter = hash;
+            QTreeView::dataChanged(index, bottomRight.siblingAtRow(row), roles);
+        }
+    }
+}
+
+void TransferListWidget::rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end)
+{
+    m_paintedTorrents.clear();
+    QTreeView::rowsAboutToBeRemoved(parent, start, end);
+}
+
+void TransferListWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    m_paintedTorrents.tryEmplace(m_listModel->torrentHandle(mapToSource(index)), 0);
+    QTreeView::drawRow(painter, option, index);
+}
+
 void TransferListWidget::resizeEvent(QResizeEvent *event)
 {
     QTreeView::resizeEvent(event);

@@ -46,10 +46,11 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
 
-private:
-    void paintName(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const;
     // Second line of the name column
     QString detailsText(const QModelIndex &index) const;
+
+private:
+    void paintName(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const;
 
     ProgressBarPainter m_progressBarPainter;
 };
