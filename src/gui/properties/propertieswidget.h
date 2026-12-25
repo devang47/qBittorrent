@@ -90,12 +90,6 @@ public slots:
     void reloadPreferences();
 
 protected slots:
-    void loadUrlSeeds();
-    void askWebSeed();
-    void deleteSelectedUrlSeeds();
-    void copySelectedWebSeedsToClipboard() const;
-    void editWebSeed();
-    void displayWebSeedListMenu();
     void showPiecesAvailability(bool show);
 
 private slots:

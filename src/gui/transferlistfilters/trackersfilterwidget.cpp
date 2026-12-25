@@ -152,6 +152,7 @@ TrackersFilterWidget::TrackersFilterWidget(QWidget *parent, TransferListWidget *
     trackerlessItem->setData(Qt::DecorationRole, UIThemeManager::instance()->getIcon(u"trackerless"_s, u"network-server"_s));
 
     m_trackers[NULL_HOST] = {0, trackerlessItem};
+    setRowVisible(TRACKERLESS_ROW, false);
 
     const auto *pref = Preferences::instance();
     const bool useSeparateTrackerStatusFilter = pref->useSeparateTrackerStatusFilter();
@@ -268,6 +269,8 @@ void TrackersFilterWidget::increaseTorrentsCount(const QString &trackerHost, con
     trackersIt->torrentsCount += torrentsCount;
 
     trackerItem->setText(formatItemText(trackerHost, trackersIt->torrentsCount));
+    if (trackerHost == NULL_HOST)
+        setRowVisible(TRACKERLESS_ROW, true);
     if (exists)
         return;
 
@@ -320,6 +323,8 @@ void TrackersFilterWidget::decreaseTorrentsCount(const QString &trackerHost)
     else
     {
         trackerData.item->setText(formatItemText(trackerHost, trackerData.torrentsCount));
+        if (trackerData.torrentsCount == 0)
+            setRowVisible(TRACKERLESS_ROW, false);
     }
 }
 
@@ -342,9 +347,19 @@ void TrackersFilterWidget::refreshStatusItems(const BitTorrent::Torrent *torrent
     else
         m_errors.remove(torrent);
 
-    item(OTHERERROR_ROW)->setText(formatItemText(OTHERERROR_ROW, m_errors.size()));
-    item(TRACKERERROR_ROW)->setText(formatItemText(TRACKERERROR_ROW, m_trackerErrors.size()));
-    item(WARNING_ROW)->setText(formatItemText(WARNING_ROW, m_warnings.size()));
+    updateStatusItems();
+}
+
+void TrackersFilterWidget::updateStatusItems()
+{
+    const auto updateItem = [this](const int row, const int torrentsCount)
+    {
+        item(row)->setText(formatItemText(row, torrentsCount));
+        setRowVisible(row, (torrentsCount > 0));
+    };
+    updateItem(OTHERERROR_ROW, m_errors.size());
+    updateItem(TRACKERERROR_ROW, m_trackerErrors.size());
+    updateItem(WARNING_ROW, m_warnings.size());
 }
 
 void TrackersFilterWidget::setDownloadTrackerFavicon(const bool value)
@@ -442,9 +457,7 @@ void TrackersFilterWidget::enableTrackerStatusItems(const bool value)
                 m_errors.insert(torrent);
         }
 
-        warningItem->setText(formatItemText(WARNING_ROW, m_warnings.size()));
-        trackerErrorItem->setText(formatItemText(TRACKERERROR_ROW, m_trackerErrors.size()));
-        otherErrorItem->setText(formatItemText(OTHERERROR_ROW, m_errors.size()));
+        updateStatusItems();
     }
     else
     {
@@ -663,9 +676,7 @@ void TrackersFilterWidget::torrentAboutToBeDeleted(BitTorrent::Torrent *const to
         m_trackerErrors.remove(torrent);
         m_errors.remove(torrent);
 
-        item(WARNING_ROW)->setText(formatItemText(WARNING_ROW, m_warnings.size()));
-        item(TRACKERERROR_ROW)->setText(formatItemText(TRACKERERROR_ROW, m_trackerErrors.size()));
-        item(OTHERERROR_ROW)->setText(formatItemText(OTHERERROR_ROW, m_errors.size()));
+        updateStatusItems();
     }
 }
 

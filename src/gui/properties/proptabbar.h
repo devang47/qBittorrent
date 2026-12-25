@@ -43,8 +43,7 @@ public:
         MainTab,
         TrackersTab,
         PeersTab,
-        URLSeedsTab,
-        FilesTab,
+        FilesTab = 4, // it is saved in the settings, 3 was used by a removed tab
         SpeedTab
     };
 

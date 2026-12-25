@@ -97,3 +97,22 @@ void BaseFilterWidget::toggleFilter(const bool checked)
     else
         applyFilter(ALL_ROW);
 }
+
+void BaseFilterWidget::setRowVisible(const int row, const bool visible)
+{
+    if (item(row)->isHidden() == !visible)
+        return;
+
+    item(row)->setHidden(!visible);
+    // Keyboard navigation and search skip only the disabled rows
+    item(row)->setFlags(visible ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+    if (!visible && (currentRow() == row))
+        setCurrentRow(ALL_ROW, QItemSelectionModel::SelectCurrent);
+    updateGeometry();
+}
+
+QModelIndex BaseFilterWidget::moveCursor(const CursorAction cursorAction, const Qt::KeyboardModifiers modifiers)
+{
+    // All rows are in the viewport and `MovePageDown` skips the hidden ones, unlike `MoveEnd`
+    return QListWidget::moveCursor(((cursorAction == MoveEnd) ? MovePageDown : cursorAction), modifiers);
+}

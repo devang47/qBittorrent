@@ -31,21 +31,16 @@
 
 #include <algorithm>
 
-#include <QClipboard>
 #include <QDateTime>
 #include <QDebug>
 #include <QFuture>
 #include <QHeaderView>
 #include <QLabel>
-#include <QListWidgetItem>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPointer>
 #include <QRegularExpression>
-#include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
-#include <QUrl>
 
 #include "base/bittorrent/infohash.h"
 #include "base/bittorrent/session.h"
@@ -56,7 +51,6 @@
 #include "base/unicodestrings.h"
 #include "base/utils/misc.h"
 #include "base/utils/string.h"
-#include "gui/autoexpandabledialog.h"
 #include "gui/filterpatternformatmenu.h"
 #include "gui/lineedit.h"
 #include "gui/torrentcontentmodelitem.h"
@@ -64,7 +58,6 @@
 #include "gui/uistyle.h"
 #include "gui/uithememanager.h"
 #include "gui/utils.h"
-#include "gui/utils/keysequence.h"
 #include "downloadedpiecesbar.h"
 #include "peerlistwidget.h"
 #include "pieceavailabilitybar.h"
@@ -106,7 +99,6 @@ PropertiesWidget::PropertiesWidget(QWidget *parent)
     // SIGNAL/SLOTS
     connect(m_ui->selectAllButton, &QPushButton::clicked, m_ui->filesList, &TorrentContentWidget::checkAll);
     connect(m_ui->selectNoneButton, &QPushButton::clicked, m_ui->filesList, &TorrentContentWidget::checkNone);
-    connect(m_ui->listWebSeeds, &QWidget::customContextMenuRequested, this, &PropertiesWidget::displayWebSeedListMenu);
     connect(m_ui->stackedProperties, &QStackedWidget::currentChanged, this, &PropertiesWidget::loadDynamicData);
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentSavePathChanged, this, &PropertiesWidget::updateSavePath);
     connect(m_ui->filesList, &TorrentContentWidget::stateChanged, this, &PropertiesWidget::saveSettings);
@@ -169,16 +161,12 @@ PropertiesWidget::PropertiesWidget(QWidget *parent)
     // Tab bar
     m_tabBar = new PropTabBar(this);
     m_ui->verticalLayout->insertWidget(0, m_tabBar);
+    // The page indexes are saved in the settings, so keep the place of the removed page
+    m_ui->stackedProperties->insertWidget((PropTabBar::FilesTab - 1), new QWidget);
     connect(m_tabBar, &PropTabBar::tabChanged, m_ui->stackedProperties, &QStackedWidget::setCurrentIndex);
     connect(m_tabBar, &PropTabBar::tabChanged, this, &PropertiesWidget::saveSettings);
     connect(m_tabBar, &PropTabBar::visibilityToggled, this, &PropertiesWidget::setVisibility);
     connect(m_tabBar, &PropTabBar::visibilityToggled, this, &PropertiesWidget::saveSettings);
-
-    const auto *editWebSeedsHotkey = new QShortcut(Qt::Key_F2, m_ui->listWebSeeds, nullptr, nullptr, Qt::WidgetShortcut);
-    connect(editWebSeedsHotkey, &QShortcut::activated, this, &PropertiesWidget::editWebSeed);
-    const auto *deleteWebSeedsHotkey = new QShortcut(Utils::KeySequence::deleteItem(), m_ui->listWebSeeds, nullptr, nullptr, Qt::WidgetShortcut);
-    connect(deleteWebSeedsHotkey, &QShortcut::activated, this, &PropertiesWidget::deleteSelectedUrlSeeds);
-    connect(m_ui->listWebSeeds, &QListWidget::doubleClicked, this, &PropertiesWidget::editWebSeed);
 
     for (QTreeView *view : std::initializer_list<QTreeView *> {m_trackerList, m_peerList, m_ui->filesList})
         view->setFrameShape(QFrame::NoFrame);
@@ -250,7 +238,7 @@ void PropertiesWidget::updateColors()
     viewPalette.setColor(QPalette::Highlight, UIStyle::selection(palette()));
     viewPalette.setColor(QPalette::HighlightedText, palette().color(QPalette::Active, QPalette::Text));
     viewPalette.setColor(QPalette::AlternateBase, UIStyle::hover(palette()));
-    for (QAbstractItemView *view : std::initializer_list<QAbstractItemView *> {m_trackerList, m_peerList, m_ui->filesList, m_ui->listWebSeeds})
+    for (QAbstractItemView *view : std::initializer_list<QAbstractItemView *> {m_trackerList, m_peerList, m_ui->filesList})
         view->setPalette(viewPalette);
 
     QPalette headerPalette;
@@ -317,7 +305,6 @@ void PropertiesWidget::clear()
     m_ui->labelReannounceInVal->clear();
     m_ui->labelShareRatioVal->clear();
     m_ui->labelPopularityVal->clear();
-    m_ui->listWebSeeds->clear();
     m_ui->labelETAVal->clear();
     m_ui->labelSeedsVal->clear();
     m_ui->labelPeersVal->clear();
@@ -413,8 +400,6 @@ void PropertiesWidget::loadTorrentInfos(BitTorrent::Torrent *const torrent)
     // Info hashes
     m_ui->labelInfohash1Val->setText(m_torrent->infoHash().v1().isValid() ? m_torrent->infoHash().v1().toString() : tr("N/A"));
     m_ui->labelInfohash2Val->setText(m_torrent->infoHash().v2().isValid() ? m_torrent->infoHash().v2().toString() : tr("N/A"));
-    // URL seeds
-    loadUrlSeeds();
     if (m_torrent->hasMetadata())
     {
         // Creation date
@@ -618,52 +603,6 @@ void PropertiesWidget::loadDynamicData()
     }
 }
 
-void PropertiesWidget::loadUrlSeeds()
-{
-    if (!m_torrent)
-        return;
-
-    m_torrent->fetchURLSeeds().then(this, [this, torrent = QPointer(m_torrent)](const QList<QUrl> &urlSeeds)
-    {
-        if (!m_torrent || (m_torrent != torrent))
-            return;
-
-        m_ui->listWebSeeds->clear();
-        qDebug("Loading web seeds");
-        // Add url seeds
-        for (const QUrl &urlSeed : urlSeeds)
-        {
-            qDebug("Loading web seed: %s", qUtf8Printable(urlSeed.toString()));
-            new QListWidgetItem(urlSeed.toString(), m_ui->listWebSeeds);
-        }
-    });
-}
-
-void PropertiesWidget::displayWebSeedListMenu()
-{
-    if (!m_torrent) return;
-
-    const QModelIndexList rows = m_ui->listWebSeeds->selectionModel()->selectedRows();
-
-    QMenu *menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-
-    menu->addAction(UIThemeManager::instance()->getIcon(u"list-add"_s), tr("Add web seed..."), this, &PropertiesWidget::askWebSeed);
-
-    if (!rows.isEmpty())
-    {
-        menu->addAction(UIThemeManager::instance()->getIcon(u"edit-clear"_s, u"list-remove"_s), tr("Remove web seed")
-            , this, &PropertiesWidget::deleteSelectedUrlSeeds);
-        menu->addSeparator();
-        menu->addAction(UIThemeManager::instance()->getIcon(u"edit-copy"_s), tr("Copy web seed URL")
-            , this, &PropertiesWidget::copySelectedWebSeedsToClipboard);
-        menu->addAction(UIThemeManager::instance()->getIcon(u"edit-rename"_s), tr("Edit web seed URL...")
-            , this, &PropertiesWidget::editWebSeed);
-    }
-
-    menu->popup(QCursor::pos());
-}
-
 void PropertiesWidget::configure()
 {
     const auto *preferences = Preferences::instance();
@@ -705,78 +644,4 @@ void PropertiesWidget::configure()
             m_ui->speedLayout->addWidget(m_speedWidget);
         }
     }
-}
-
-void PropertiesWidget::askWebSeed()
-{
-    bool ok = false;
-    // Ask user for a new url seed
-    const QString urlSeed = AutoExpandableDialog::getText(this, tr("Add web seed", "Add HTTP source"),
-                                                           tr("Add web seed:"), QLineEdit::Normal,
-                                                           u"http://www."_s, &ok);
-    if (!ok) return;
-    qDebug("Adding %s web seed", qUtf8Printable(urlSeed));
-    if (!m_ui->listWebSeeds->findItems(urlSeed, Qt::MatchFixedString).empty())
-    {
-        QMessageBox::warning(this, u"qBittorrent"_s, tr("This web seed is already in the list."), QMessageBox::Ok);
-        return;
-    }
-    if (m_torrent)
-        m_torrent->addUrlSeeds({urlSeed});
-    // Refresh the seeds list
-    loadUrlSeeds();
-}
-
-void PropertiesWidget::deleteSelectedUrlSeeds()
-{
-    const QList<QListWidgetItem *> selectedItems = m_ui->listWebSeeds->selectedItems();
-    if (selectedItems.isEmpty()) return;
-
-    QList<QUrl> urlSeeds;
-    urlSeeds.reserve(selectedItems.size());
-
-    for (const QListWidgetItem *item : selectedItems)
-        urlSeeds << item->text();
-
-    m_torrent->removeUrlSeeds(urlSeeds);
-    // Refresh list
-    loadUrlSeeds();
-}
-
-void PropertiesWidget::copySelectedWebSeedsToClipboard() const
-{
-    const QList<QListWidgetItem *> selectedItems = m_ui->listWebSeeds->selectedItems();
-    if (selectedItems.isEmpty()) return;
-
-    QStringList urlsToCopy;
-    for (const QListWidgetItem *item : selectedItems)
-        urlsToCopy << item->text();
-
-    QApplication::clipboard()->setText(urlsToCopy.join(u'\n'));
-}
-
-void PropertiesWidget::editWebSeed()
-{
-    const QList<QListWidgetItem *> selectedItems = m_ui->listWebSeeds->selectedItems();
-    if (selectedItems.size() != 1) return;
-
-    const QListWidgetItem *selectedItem = selectedItems.last();
-    const QString oldSeed = selectedItem->text();
-    bool result;
-    const QString newSeed = AutoExpandableDialog::getText(this, tr("Web seed editing"),
-                                                           tr("Web seed URL:"), QLineEdit::Normal,
-                                                           oldSeed, &result);
-    if (!result) return;
-
-    if (!m_ui->listWebSeeds->findItems(newSeed, Qt::MatchFixedString).empty())
-    {
-        QMessageBox::warning(this, u"qBittorrent"_s,
-                             tr("This web seed is already in the list."),
-                             QMessageBox::Ok);
-        return;
-    }
-
-    m_torrent->removeUrlSeeds({oldSeed});
-    m_torrent->addUrlSeeds({newSeed});
-    loadUrlSeeds();
 }

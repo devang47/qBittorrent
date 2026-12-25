@@ -35,7 +35,11 @@
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QPainter>
+#include <QProxyStyle>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QStyleOptionSlider>
+#include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -44,6 +48,7 @@
 #include "base/preferences.h"
 #include "base/utils/compare.h"
 #include "transferlistfilters/categoryfilterwidget.h"
+#include "transferlistfilters/filteritemdelegate.h"
 #include "transferlistfilters/statusfilterwidget.h"
 #include "transferlistfilters/tagfilterwidget.h"
 #include "transferlistfilters/trackersfilterwidget.h"
@@ -52,6 +57,57 @@
 #include "transferlistwidget.h"
 #include "uistyle.h"
 #include "utils.h"
+
+namespace
+{
+    // Thin scroll bar that lies in the margin of the rows and looks the same for all system settings
+    class ScrollBarStyle final : public QProxyStyle
+    {
+    public:
+        int styleHint(const StyleHint hint, const QStyleOption *option, const QWidget *widget, QStyleHintReturn *returnData) const override
+        {
+            return (hint == SH_ScrollBar_Transient) ? 0 : QProxyStyle::styleHint(hint, option, widget, returnData);
+        }
+
+        int pixelMetric(const PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+        {
+            if ((metric == PM_ScrollBarExtent) || (metric == PM_ScrollView_ScrollBarOverlap))
+                return FilterItemDelegate::BACKGROUND_MARGIN;
+
+            return QProxyStyle::pixelMetric(metric, option, widget);
+        }
+
+        void drawComplexControl([[maybe_unused]] const ComplexControl control, const QStyleOptionComplex *option, QPainter *painter, const QWidget *widget) const override
+        {
+            const QRect sliderRect = subControlRect(CC_ScrollBar, option, SC_ScrollBarSlider, widget);
+            const QRectF thumbRect {(option->rect.x() + 2.0), (sliderRect.y() + 2.0), (option->rect.width() - 4.0), (sliderRect.height() - 4.0)};
+            const bool isActive = option->activeSubControls.testFlag(SC_ScrollBarSlider);
+            const QPalette &palette = option->palette;
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(UIStyle::blend(palette.color(QPalette::Window), palette.color(QPalette::Text), (isActive ? 0.55 : 0.3)));
+            painter->drawRoundedRect(thumbRect, (thumbRect.width() / 2), (thumbRect.width() / 2));
+            painter->restore();
+        }
+    };
+
+    // The built-in rows ("All" and "Uncategorized"/"Untagged") are of no use without the other ones
+    void hideSectionWhenUnused(QWidget *section, QTreeView *view)
+    {
+        const auto update = [section, view]
+        {
+            const bool isUsed = (view->model()->rowCount() > 2);
+            if (!isUsed)
+                view->setCurrentIndex(view->model()->index(0, 0));
+            section->setVisible(isUsed);
+        };
+        QObject::connect(view->model(), &QAbstractItemModel::rowsInserted, section, update);
+        QObject::connect(view->model(), &QAbstractItemModel::rowsRemoved, section, update);
+        QObject::connect(view->model(), &QAbstractItemModel::modelReset, section, update);
+        update();
+    }
+}
 
 TransferListFiltersWidget::TransferListFiltersWidget(QWidget *parent, TransferListWidget *transferList, const bool downloadFavicon)
     : QWidget(parent)
@@ -99,6 +155,7 @@ TransferListFiltersWidget::TransferListFiltersWidget(QWidget *parent, TransferLi
         });
         connect(item, &TransferListFiltersWidgetItem::toggled, pref, &Preferences::setCategoryFilterState);
         mainWidgetLayout->addWidget(item);
+        hideSectionWhenUnused(item, categoryFilterWidget);
     }
 
     {
@@ -122,6 +179,7 @@ TransferListFiltersWidget::TransferListFiltersWidget(QWidget *parent, TransferLi
         });
         connect(item, &TransferListFiltersWidgetItem::toggled, pref, &Preferences::setTagFilterState);
         mainWidgetLayout->addWidget(item);
+        hideSectionWhenUnused(item, tagFilterWidget);
     }
 
     const int trackerStatusItemPos = mainWidgetLayout->count();
@@ -142,6 +200,11 @@ TransferListFiltersWidget::TransferListFiltersWidget(QWidget *parent, TransferLi
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidget(mainWidget);
+
+    auto *scrollBarStyle = new ScrollBarStyle;
+    scrollBarStyle->setParent(this);
+    scroll->verticalScrollBar()->setStyle(scrollBarStyle);
+    scroll->verticalScrollBar()->setAttribute(Qt::WA_OpaquePaintEvent, false);
 
     auto *vLayout = new QVBoxLayout(this);
     // leave a place for the separator

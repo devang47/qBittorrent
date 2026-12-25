@@ -52,6 +52,10 @@ public:
 public slots:
     void toggleFilter(bool checked);
 
+protected:
+    // Falls back to the first row if the current one becomes hidden
+    void setRowVisible(int row, bool visible);
+
 private slots:
     virtual void showMenu() = 0;
     virtual void applyFilter(int row) = 0;
@@ -59,5 +63,7 @@ private slots:
     virtual void torrentAboutToBeDeleted(BitTorrent::Torrent *) = 0;
 
 private:
+    QModelIndex moveCursor(CursorAction cursorAction, Qt::KeyboardModifiers modifiers) override;
+
     TransferListWidget *m_transferList = nullptr;
 };

@@ -118,7 +118,6 @@ PropTabBar::PropTabBar(QWidget *parent)
     addButton(MainTab, tr("General"), Qt::Key_G);
     addButton(TrackersTab, tr("Trackers"), Qt::Key_C);
     addButton(PeersTab, tr("Peers"), Qt::Key_R);
-    addButton(URLSeedsTab, tr("HTTP Sources"), Qt::Key_B);
     addButton(FilesTab, tr("Content"), Qt::Key_Z);
     addButton(SpeedTab, tr("Speed"), Qt::Key_D);
     layout->addStretch();
@@ -135,8 +134,8 @@ int PropTabBar::currentIndex() const
 
 void PropTabBar::setCurrentIndex(int index)
 {
-    if (index >= m_btnGroup->buttons().size())
-        index = 0;
+    if ((index >= 0) && !m_btnGroup->button(index))
+        index = MainTab;
     // If asked to hide or if the currently selected tab is clicked
     if ((index < 0) || (m_currentIndex == index))
     {
