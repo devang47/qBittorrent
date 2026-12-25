@@ -111,8 +111,22 @@ TransferListSortModel::TransferListSortModel(QObject *parent)
     setSortRole(TransferListModel::UnderlyingDataRole);
 }
 
+void TransferListSortModel::setSourceModel(QAbstractItemModel *sourceModel)
+{
+    // Must be connected before the base class connects its own handlers, they compare the rows
+    const auto expireTextKeys = [this] { ++m_textKeysGeneration; };
+    connect(sourceModel, &QAbstractItemModel::dataChanged, this, expireTextKeys);
+    connect(sourceModel, &QAbstractItemModel::rowsInserted, this, expireTextKeys);
+    connect(sourceModel, &QAbstractItemModel::rowsRemoved, this, expireTextKeys);
+    connect(sourceModel, &QAbstractItemModel::modelReset, this, expireTextKeys);
+
+    QSortFilterProxyModel::setSourceModel(sourceModel);
+}
+
 void TransferListSortModel::sort(const int column, const Qt::SortOrder order)
 {
+    ++m_textKeysGeneration;
+
     if ((m_lastSortColumn != column) && (m_lastSortColumn != -1))
     {
         m_subSortColumn = m_lastSortColumn;
@@ -208,11 +222,28 @@ void TransferListSortModel::setAnnounceStatusFilter(const std::optional<BitTorre
 #endif
 }
 
+const QCollatorSortKey &TransferListSortModel::textKey(const QModelIndex &index) const
+{
+    std::vector<std::optional<TextKey>> &keys = m_textKeys[index.column()];
+    if (keys.size() != static_cast<std::size_t>(index.model()->rowCount()))
+        keys.resize(index.model()->rowCount());
+
+    std::optional<TextKey> &entry = keys[index.row()];
+    if (!entry || (entry->generation != m_textKeysGeneration))
+    {
+        // The model could have changed since then, but the text rarely does
+        const QString text = index.data(TransferListModel::UnderlyingDataRole).toString();
+        if (entry && (entry->text == text))
+            entry->generation = m_textKeysGeneration;
+        else
+            entry = {m_textKeysGeneration, text, m_naturalCompare.sortKey(text)};
+    }
+    return entry->key;
+}
+
 int TransferListSortModel::compare(const QModelIndex &left, const QModelIndex &right) const
 {
     const int compareColumn = left.column();
-    const QVariant leftValue = left.data(TransferListModel::UnderlyingDataRole);
-    const QVariant rightValue = right.data(TransferListModel::UnderlyingDataRole);
 
     switch (compareColumn)
     {
@@ -221,8 +252,17 @@ int TransferListSortModel::compare(const QModelIndex &left, const QModelIndex &r
     case TransferListModel::TR_NAME:
     case TransferListModel::TR_SAVE_PATH:
     case TransferListModel::TR_TRACKER:
-        return m_naturalCompare(leftValue.toString(), rightValue.toString());
+        return textKey(left).compare(textKey(right));
 
+    default:
+        break;
+    }
+
+    const QVariant leftValue = left.data(TransferListModel::UnderlyingDataRole);
+    const QVariant rightValue = right.data(TransferListModel::UnderlyingDataRole);
+
+    switch (compareColumn)
+    {
     case TransferListModel::TR_INFOHASH_V1:
         return threeWayCompare(leftValue.value<SHA1Hash>(), rightValue.value<SHA1Hash>());
 
