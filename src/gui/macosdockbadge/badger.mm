@@ -28,13 +28,24 @@
 
 #include "badger.h"
 
+#include <chrono>
+
+#include <QElapsedTimer>
+
 #import "badgeview.h"
+
+using namespace std::chrono_literals;
+
+// Redrawing the Dock icon costs more than updating a torrent in the list
+static const std::chrono::milliseconds UPDATE_INTERVAL = 5s;
 
 namespace MacUtils
 {
     struct Badger::Impl
     {
         BadgeView *view = nullptr;
+        QElapsedTimer lastUpdateTimer;
+        bool isShown = false;
     };
 
     Badger::Badger()
@@ -48,6 +59,12 @@ namespace MacUtils
 
     void Badger::updateSpeed(const int64_t dlRate, const int64_t ulRate)
     {
+        const bool isShown = (dlRate > 0) || (ulRate > 0);
+        if (isShown && m_impl->isShown && !m_impl->lastUpdateTimer.hasExpired(UPDATE_INTERVAL.count()))
+            return;
+
+        m_impl->isShown = isShown;
+        m_impl->lastUpdateTimer.start();
         // only update if the badged values change
         if ([m_impl->view setRatesWithDownload:dlRate upload:ulRate])
             [NSApp.dockTile display];
