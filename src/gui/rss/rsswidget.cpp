@@ -36,6 +36,7 @@
 #include <QHeaderView>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QShortcut>
 #include <QString>
@@ -51,6 +52,7 @@
 #include "gui/autoexpandabledialog.h"
 #include "gui/interfaces/iguiapplication.h"
 #include "gui/lineedit.h"
+#include "gui/uistyle.h"
 #include "gui/uithememanager.h"
 #include "gui/utils/keysequence.h"
 #include "articlelistwidget.h"
@@ -737,20 +739,20 @@ void RSSWidget::renderArticle(const RSS::Article *article) const
     Q_ASSERT(article);
 
     const QString articleLink = article->link();
-    const QString highlightedBaseColor = m_ui->textBrowser->palette().color(QPalette::Active, QPalette::Highlight).name();
-    const QString highlightedBaseTextColor = m_ui->textBrowser->palette().color(QPalette::Active, QPalette::HighlightedText).name();
-    const QString alternateBaseColor = m_ui->textBrowser->palette().color(QPalette::Active, QPalette::AlternateBase).name();
+    const QPalette palette = m_ui->textBrowser->palette();
+    const QString titleBackground = UIStyle::selection(palette).name(QColor::HexArgb);
+    const QString infoBackground = UIStyle::hover(palette).name(QColor::HexArgb);
 
     QString html = u"<div style='border: 2px solid red; margin-left: 5px; margin-right: 5px; margin-bottom: 5px;'>"
-        + u"<div style='background-color: \"%1\"; font-weight: bold; color: \"%2\";'>%3</div>"_s.arg(highlightedBaseColor, highlightedBaseTextColor, article->title());
+        + u"<div style='background-color: \"%1\"; font-weight: bold;'>%2</div>"_s.arg(titleBackground, article->title());
     if (const QDateTime articleDate = article->date(); articleDate.isValid())
-        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(alternateBaseColor, tr("Date: "), QLocale::system().toString(articleDate.toLocalTime(), QLocale::ShortFormat));
+        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(infoBackground, tr("Date: "), QLocale::system().toString(articleDate.toLocalTime(), QLocale::ShortFormat));
     if (m_ui->feedListWidget->isStickyItem(m_ui->feedListWidget->currentItem()))
-        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(alternateBaseColor, tr("Feed: "), article->feed()->title());
+        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(infoBackground, tr("Feed: "), article->feed()->title());
     if (const QString articleAuthor = article->author(); !articleAuthor.isEmpty())
-        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(alternateBaseColor, tr("Author: "), articleAuthor);
+        html += u"<div style='background-color: \"%1\";'><b>%2</b>%3</div>"_s.arg(infoBackground, tr("Author: "), articleAuthor);
     if (!articleLink.isEmpty())
-        html += u"<div style='background-color: \"%1\";'><a href='%2' target='_blank'><b>%3</b></a></div>"_s.arg(alternateBaseColor, articleLink, tr("Open link"));
+        html += u"<div style='background-color: \"%1\";'><a href='%2' target='_blank'><b>%3</b></a></div>"_s.arg(infoBackground, articleLink, tr("Open link"));
     html += u"</div>"
             u"<div style='margin-left: 5px; margin-right: 5px;'>";
     if (QString description = article->description(); Qt::mightBeRichText(description))

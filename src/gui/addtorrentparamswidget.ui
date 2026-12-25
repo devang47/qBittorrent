@@ -168,7 +168,10 @@
       </widget>
      </item>
      <item>
-      <widget class="QToolButton" name="tagsEditButton">
+      <widget class="QPushButton" name="tagsEditButton">
+       <property name="autoDefault">
+        <bool>false</bool>
+       </property>
        <property name="toolTip">
         <string>Add/remove tags</string>
        </property>

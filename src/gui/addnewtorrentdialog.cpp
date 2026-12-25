@@ -40,9 +40,11 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFuture>
+#include <QLineEdit>
 #include <QList>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPalette>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -181,6 +183,11 @@ AddNewTorrentDialog::AddNewTorrentDialog(const BitTorrent::TorrentDescriptor &to
     , m_storeFilterPatternFormat {u"GUI/" SETTINGS_KEY(u"FilterPatternFormat"_s)}
 {
     m_ui->setupUi(this);
+
+    // The combo box paints the background of its editor
+    QPalette editorPalette;
+    editorPalette.setColor(QPalette::Base, Qt::transparent);
+    m_ui->categoryComboBox->lineEdit()->setPalette(editorPalette);
 
     m_ui->scrollArea->viewport()->setAutoFillBackground(false);
     m_ui->scrollAreaWidgetContents->setAutoFillBackground(false);

@@ -28,6 +28,8 @@
 
 #include "addtorrentparamswidget.h"
 
+#include <QLineEdit>
+#include <QPalette>
 #include <QVariant>
 
 #include "base/bittorrent/session.h"
@@ -73,6 +75,11 @@ AddTorrentParamsWidget::AddTorrentParamsWidget(BitTorrent::AddTorrentParams addT
     , m_ui {new Ui::AddTorrentParamsWidget}
 {
     m_ui->setupUi(this);
+
+    // The combo box paints the background of its editor
+    QPalette editorPalette;
+    editorPalette.setColor(QPalette::Base, Qt::transparent);
+    m_ui->categoryComboBox->lineEdit()->setPalette(editorPalette);
 
     m_ui->savePathEdit->setMode(FileSystemPathEdit::Mode::DirectorySave);
     m_ui->savePathEdit->setDialogCaption(tr("Choose save path"));

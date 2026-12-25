@@ -34,6 +34,7 @@
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -60,6 +61,21 @@
 
 const QString EXT_JSON = u".json"_s;
 const QString EXT_LEGACY = u".rssrules"_s;
+
+namespace
+{
+    void setErrorHighlighted(QWidget *widget, const bool highlighted)
+    {
+        QPalette palette;
+        if (highlighted)
+        {
+            const QColor color = UIThemeManager::instance()->getColor(u"TransferList.Error"_s);
+            palette.setColor(QPalette::Text, color);
+            palette.setColor(QPalette::WindowText, color);
+        }
+        widget->setPalette(palette);
+    }
+}
 
 AutomatedRssDownloader::AutomatedRssDownloader(QWidget *parent)
     : QDialog(parent)
@@ -96,6 +112,8 @@ AutomatedRssDownloader::AutomatedRssDownloader(QWidget *parent)
 
     m_ui->cloneRuleBtn->setToolTip(u"%1\n%2"_s.arg(tr("Clone selected rule to a new rule.")
         , tr("The cloned rule will be set as disabled and the downloaded episodes history will be cleared.")));
+
+    setErrorHighlighted(m_ui->labelWarn, true);
 
     // Ui Settings
     m_ui->ruleList->setSortingEnabled(true);
@@ -789,13 +807,13 @@ void AutomatedRssDownloader::updateMustLineValidity()
 
     if (valid)
     {
-        m_ui->lineContains->setStyleSheet({});
+        setErrorHighlighted(m_ui->lineContains, false);
         m_ui->labelMustStat->setPixmap(QPixmap());
         m_ui->labelMustStat->setToolTip({});
     }
     else
     {
-        m_ui->lineContains->setStyleSheet(u"QLineEdit { color: #ff0000; }"_s);
+        setErrorHighlighted(m_ui->lineContains, true);
         m_ui->labelMustStat->setPixmap(UIThemeManager::instance()->getIcon(u"dialog-warning"_s, u"task-attention"_s).pixmap(16, 16));
         m_ui->labelMustStat->setToolTip(error);
     }
@@ -836,13 +854,13 @@ void AutomatedRssDownloader::updateMustNotLineValidity()
 
     if (valid)
     {
-        m_ui->lineNotContains->setStyleSheet({});
+        setErrorHighlighted(m_ui->lineNotContains, false);
         m_ui->labelMustNotStat->setPixmap(QPixmap());
         m_ui->labelMustNotStat->setToolTip({});
     }
     else
     {
-        m_ui->lineNotContains->setStyleSheet(u"QLineEdit { color: #ff0000; }"_s);
+        setErrorHighlighted(m_ui->lineNotContains, true);
         m_ui->labelMustNotStat->setPixmap(UIThemeManager::instance()->getIcon(u"dialog-warning"_s, u"task-attention"_s).pixmap(16, 16));
         m_ui->labelMustNotStat->setToolTip(error);
     }
@@ -855,12 +873,12 @@ void AutomatedRssDownloader::updateEpisodeFilterValidity()
 
     if (valid)
     {
-        m_ui->lineEFilter->setStyleSheet({});
+        setErrorHighlighted(m_ui->lineEFilter, false);
         m_ui->labelEpFilterStat->setPixmap({});
     }
     else
     {
-        m_ui->lineEFilter->setStyleSheet(u"QLineEdit { color: #ff0000; }"_s);
+        setErrorHighlighted(m_ui->lineEFilter, true);
         m_ui->labelEpFilterStat->setPixmap(UIThemeManager::instance()->getIcon(u"dialog-warning"_s, u"task-attention"_s).pixmap(16, 16));
     }
 }

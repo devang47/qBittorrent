@@ -207,7 +207,9 @@ UIThemeManager::UIThemeManager()
     applyColorScheme();
 #endif
 
-    connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &UIThemeManager::onColorSchemeChanged);
+    // Queued because the application palette is updated right after the signal is emitted
+    // and `themeChanged()` receivers use its colors
+    connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &UIThemeManager::onColorSchemeChanged, Qt::QueuedConnection);
 
     if (m_useCustomTheme)
     {
@@ -381,7 +383,8 @@ QPixmap UIThemeManager::getScaledPixmap(const QString &iconId, const int height)
 
     Q_ASSERT(height > 0);
 
-    const QString cacheKey = iconId + u'@' + QString::number(height);
+    // Symbols follow the text color
+    const QString cacheKey = iconId + u'@' + QString::number(height) + (isDarkTheme() ? u"@dark" : u"@light");
 
     QPixmap pixmap;
     if (!QPixmapCache::find(cacheKey, &pixmap))

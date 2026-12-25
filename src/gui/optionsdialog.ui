@@ -23,26 +23,14 @@
       <bool>false</bool>
      </property>
      <widget class="QListWidget" name="tabSelection">
+      <property name="frameShape">
+       <enum>QFrame::Shape::NoFrame</enum>
+      </property>
       <property name="layoutDirection">
        <enum>Qt::LayoutDirection::LeftToRight</enum>
       </property>
       <property name="horizontalScrollBarPolicy">
        <enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum>
-      </property>
-      <property name="movement">
-       <enum>QListView::Movement::Static</enum>
-      </property>
-      <property name="flow">
-       <enum>QListView::Flow::TopToBottom</enum>
-      </property>
-      <property name="isWrapping" stdset="0">
-       <bool>false</bool>
-      </property>
-      <property name="resizeMode">
-       <enum>QListView::ResizeMode::Adjust</enum>
-      </property>
-      <property name="viewMode">
-       <enum>QListView::ViewMode::IconMode</enum>
       </property>
       <property name="currentRow">
        <number>0</number>
@@ -151,45 +139,28 @@
                 </widget>
                </item>
                <item>
-                <layout class="QHBoxLayout" name="layoutLanguage">
-                 <item>
+                <layout class="QGridLayout" name="layoutStyle">
+                 <item row="0" column="0">
                   <widget class="QLabel" name="labelLanguage">
                    <property name="text">
                     <string>Language:</string>
                    </property>
                   </widget>
                  </item>
-                 <item>
+                 <item row="0" column="1">
                   <widget class="QComboBox" name="comboLanguage"/>
                  </item>
-                 <item>
-                  <spacer name="spacerLanguage">
-                   <property name="orientation">
-                    <enum>Qt::Orientation::Horizontal</enum>
-                   </property>
-                   <property name="sizeHint" stdset="0">
-                    <size>
-                     <width>200</width>
-                     <height>20</height>
-                    </size>
-                   </property>
-                  </spacer>
-                 </item>
-                </layout>
-               </item>
-               <item>
-                <layout class="QGridLayout" name="layoutStyle">
-                 <item row="0" column="0">
+                 <item row="1" column="0">
                   <widget class="QLabel" name="labelStyle">
                    <property name="text">
                     <string>Style:</string>
                    </property>
                   </widget>
                  </item>
-                 <item row="0" column="1">
+                 <item row="1" column="1">
                   <widget class="QComboBox" name="comboStyle"/>
                  </item>
-                 <item row="0" column="2">
+                 <item row="1" column="2">
                   <widget class="QLabel" name="labelStyleHint">
                    <property name="font">
                     <font>
@@ -198,17 +169,17 @@
                    </property>
                   </widget>
                  </item>
-                 <item row="1" column="0">
+                 <item row="2" column="0">
                   <widget class="QLabel" name="labelColorScheme">
                    <property name="text">
                     <string>Color scheme:</string>
                    </property>
                   </widget>
                  </item>
-                 <item row="1" column="1">
+                 <item row="2" column="1">
                   <widget class="QComboBox" name="comboColorScheme"/>
                  </item>
-                 <item row="1" column="2">
+                 <item row="2" column="2">
                   <spacer name="spacerColorScheme">
                    <property name="orientation">
                     <enum>Qt::Orientation::Horizontal</enum>
@@ -2362,7 +2333,10 @@ readme[0-9].txt: filter 'readme1.txt', 'readme2.txt' but not 'readme10.txt'.</st
                   <widget class="FileSystemPathLineEdit" name="textFilterPath" native="true"/>
                  </item>
                  <item>
-                  <widget class="QToolButton" name="IpFilterRefreshBtn">
+                  <widget class="QPushButton" name="IpFilterRefreshBtn">
+                   <property name="autoDefault">
+                    <bool>false</bool>
+                   </property>
                    <property name="toolTip">
                     <string>Reload the filter</string>
                    </property>
@@ -3934,10 +3908,6 @@ Specify an IPv4 or IPv6 address. You can specify &quot;0.0.0.0&quot; for any IPv
                          <property name="toolTip">
                           <string>Copy API key</string>
                          </property>
-                         <property name="icon">
-                          <iconset>
-                           <normaloff>:/icons/edit-copy.svg</normaloff>:/icons/edit-copy.svg</iconset>
-                         </property>
                         </widget>
                        </item>
                        <item>
@@ -3945,20 +3915,12 @@ Specify an IPv4 or IPv6 address. You can specify &quot;0.0.0.0&quot; for any IPv
                          <property name="toolTip">
                           <string>Generate API key</string>
                          </property>
-                         <property name="icon">
-                          <iconset>
-                           <normaloff>:/icons/view-refresh.svg</normaloff>:/icons/view-refresh.svg</iconset>
-                         </property>
                         </widget>
                        </item>
                        <item>
                         <widget class="QPushButton" name="btnWebUIAPIKeyDelete">
                          <property name="toolTip">
                           <string>Delete API key</string>
-                         </property>
-                         <property name="icon">
-                          <iconset>
-                           <normaloff>:/icons/list-remove.svg</normaloff>:/icons/list-remove.svg</iconset>
                          </property>
                         </widget>
                        </item>

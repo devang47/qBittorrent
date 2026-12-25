@@ -65,6 +65,13 @@ ExecutionLogWidget::ExecutionLogWidget(const Log::MsgTypes types, QWidget *paren
         displayContextMenu(peerView, peerModel);
     });
 
+    // The tab pane is already a frame
+    for (LogListView *view : {messageView, peerView})
+    {
+        view->setFrameShape(QFrame::NoFrame);
+        view->viewport()->setAutoFillBackground(false);
+    }
+
     m_ui->tabGeneral->layout()->addWidget(messageView);
     m_ui->tabBan->layout()->addWidget(peerView);
 

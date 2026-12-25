@@ -42,6 +42,8 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QScrollArea>
+#include <QStyledItemDelegate>
 #include <QStyleFactory>
 #include <QSystemTrayIcon>
 
@@ -77,6 +79,7 @@
 #include "ipsubnetwhitelistoptionsdialog.h"
 #include "rss/automatedrssdownloader.h"
 #include "ui_optionsdialog.h"
+#include "uistyle.h"
 #include "uithemedialog.h"
 #include "uithememanager.h"
 #include "utils.h"
@@ -151,6 +154,39 @@ namespace
         return key.first(4) + QString((key.length() - 10), QChar(u'•')) + key.last(6);
     }
 
+    // Looks the same as items of the main window sidebar
+    class SectionItemDelegate final : public QStyledItemDelegate
+    {
+    public:
+        using QStyledItemDelegate::QStyledItemDelegate;
+
+    private:
+        void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+        {
+            UIStyle::paintRowBackground(painter, option.rect.adjusted(0, 0, 0, -1), option.state, option.palette);
+
+            QStyleOptionViewItem contentOption = option;
+            contentOption.rect.adjust(PADDING, 0, -PADDING, 0);
+            contentOption.state &= ~(QStyle::State_Selected | QStyle::State_MouseOver | QStyle::State_HasFocus);
+            QStyledItemDelegate::paint(painter, contentOption, index);
+        }
+
+        QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+        {
+            const QSize size = QStyledItemDelegate::sizeHint(option, index);
+            return {(size.width() + (2 * PADDING)), (size.height() + 12)};
+        }
+
+        void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
+        {
+            QStyledItemDelegate::initStyleOption(option, index);
+            // Symbols have various widths, reserve the same space for all of them to align the texts
+            option->decorationSize = {16, 16};
+        }
+
+        static const int PADDING = 6;
+    };
+
     // Shortcuts for frequently used signals that have more than one overload. They would require
     // type casts and that is why we declare required member pointer here instead.
     void (QComboBox::*qComboBoxCurrentIndexChanged)(int) = &QComboBox::currentIndexChanged;
@@ -190,14 +226,14 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
 #endif
     m_ui->tabSelection->item(TAB_ADVANCED)->setIcon(UIThemeManager::instance()->getIcon(u"preferences-advanced"_s, u"preferences-other"_s));
 
-    // set uniform size for all icons
-    int maxHeight = -1;
-    for (int i = 0; i < m_ui->tabSelection->count(); ++i)
-        maxHeight = std::max(maxHeight, m_ui->tabSelection->visualItemRect(m_ui->tabSelection->item(i)).size().height());
-    for (int i = 0; i < m_ui->tabSelection->count(); ++i)
+    m_ui->tabSelection->setItemDelegate(new SectionItemDelegate(m_ui->tabSelection));
+    m_ui->tabSelection->viewport()->setAutoFillBackground(false);
+
+    // Group boxes have their own background, so pages don't need a frame around them
+    for (QScrollArea *scrollArea : asConst(m_ui->tabOption->findChildren<QScrollArea *>()))
     {
-        const QSize size(std::numeric_limits<int>::max(), static_cast<int>(maxHeight * 1.2));
-        m_ui->tabSelection->item(i)->setSizeHint(size);
+        scrollArea->setFrameShape(QFrame::NoFrame);
+        scrollArea->widget()->layout()->setSpacing(22);
     }
 
     connect(m_ui->tabSelection, &QListWidget::currentItemChanged, this, &ThisType::changePage);
@@ -1478,6 +1514,9 @@ void OptionsDialog::loadWebUITabOptions()
 
     connect(m_ui->textWebUIUsername, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
     connect(m_ui->textWebUIPassword, &QLineEdit::textChanged, this, &ThisType::enableApplyButton);
+    m_ui->btnWebUIAPIKeyCopy->setIcon(UIThemeManager::instance()->getIcon(u"edit-copy"_s));
+    m_ui->btnWebUIAPIKeyRotate->setIcon(UIThemeManager::instance()->getIcon(u"view-refresh"_s));
+    m_ui->btnWebUIAPIKeyDelete->setIcon(UIThemeManager::instance()->getIcon(u"list-remove"_s));
     connect(m_ui->btnWebUIAPIKeyCopy, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyCopyClicked);
     connect(m_ui->btnWebUIAPIKeyRotate, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyRotateClicked);
     connect(m_ui->btnWebUIAPIKeyDelete, &QPushButton::clicked, this, &ThisType::onBtnWebUIAPIKeyDeleteClicked);
@@ -1647,8 +1686,7 @@ void OptionsDialog::changePage(QListWidgetItem *current, QListWidgetItem *previo
 
 void OptionsDialog::loadSplitterState()
 {
-    // width has been modified, use height as width reference instead
-    const int width = m_ui->tabSelection->item(TAB_UI)->sizeHint().height() * 2;
+    const int width = m_ui->tabSelection->sizeHintForColumn(0) + 30;
     const QStringList defaultSizes = {QString::number(width), QString::number(m_ui->hsplitter->width() - width)};
 
     QList<int> splitterSizes;

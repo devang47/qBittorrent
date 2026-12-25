@@ -159,6 +159,9 @@ namespace
 
         QString tabName = searchJobWdget->searchPattern();
         tabName.replace(QRegularExpression(u"&{1}"_s), u"&&"_s);
+#ifdef Q_OS_MACOS
+        tabName.prepend(u"  "); // the icon touches the text otherwise
+#endif
         return tabName;
     }
 
