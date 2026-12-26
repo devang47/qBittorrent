@@ -36,7 +36,6 @@
 #include <QCoreApplication>
 #include <QPointer>
 #include <QStringList>
-#include <QTranslator>
 
 #ifndef DISABLE_GUI
 #include <QApplication>
@@ -58,12 +57,6 @@ class FileLogger;
 namespace BitTorrent
 {
     class Torrent;
-}
-
-namespace RSS
-{
-    class Session;
-    class AutoDownloader;
 }
 
 #ifndef DISABLE_GUI
@@ -151,7 +144,6 @@ public:
 
 private slots:
     void processMessage(const QString &message);
-    void torrentAdded(const BitTorrent::Torrent *torrent) const;
     void torrentFinished(const BitTorrent::Torrent *torrent);
     void allTorrentsFinished();
     void cleanup();
@@ -166,10 +158,7 @@ private:
     WebUI *webUI() const override;
 #endif
 
-    void initializeTranslation();
     void processParams(const QBtCommandLineParameters &params);
-    void runExternalProgram(const QString &programTemplate, const BitTorrent::Torrent *torrent) const;
-    void sendNotificationEmail(const BitTorrent::Torrent *torrent);
 
 #if defined(QBT_USES_LIBTORRENT2) && !defined(Q_OS_MACOS)
     void applyMemoryWorkingSetLimit() const;
@@ -197,9 +186,6 @@ private:
     QList<QBtCommandLineParameters> m_paramsQueue;
 
     ShutdownDialogAction m_shutdownAct = ShutdownDialogAction::Exit;
-
-    QTranslator m_qtTranslator;
-    QTranslator m_translator;
 
     qint64 m_launchTimeSecsSinceEpoch = -1;
 

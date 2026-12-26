@@ -28,6 +28,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <QtTypes>
 #include <QByteArray>
 #include <QCoreApplication>
@@ -37,6 +39,7 @@
 
 #include "base/pathfwd.h"
 
+class QFile;
 class QHostAddress;
 class QString;
 
@@ -50,6 +53,7 @@ class GeoIPDatabase
 public:
     static GeoIPDatabase *load(const Path &filename, QString &error);
     static GeoIPDatabase *load(const QByteArray &data, QString &error);
+    ~GeoIPDatabase();
 
     QString type() const;
     quint16 ipVersion() const;
@@ -57,7 +61,7 @@ public:
     QString lookup(const QHostAddress &hostAddr) const;
 
 private:
-    GeoIPDatabase(const QByteArray &data);
+    explicit GeoIPDatabase(const QByteArray &data, std::unique_ptr<QFile> file = {});
 
     bool parseMetadata(const QVariantHash &metadata, QString &error);
     bool loadDB(QString &error) const;
@@ -82,5 +86,6 @@ private:
     QString m_dbType;
     // Search data
     mutable QHash<quint32, QString> m_countries;
+    const std::unique_ptr<QFile> m_file;  // keeps `m_data` mapped
     const QByteArray m_data;
 };

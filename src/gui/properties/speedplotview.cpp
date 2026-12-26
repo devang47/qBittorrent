@@ -29,16 +29,20 @@
 
 #include "speedplotview.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QLocale>
 #include <QPainter>
 #include <QPen>
+#include <QPolygonF>
 
 #include "base/bittorrent/session.h"
 #include "base/global.h"
 #include "base/unicodestrings.h"
 #include "base/utils/misc.h"
+#include "gui/uistyle.h"
+#include "gui/uithememanager.h"
 
 namespace
 {
@@ -162,35 +166,29 @@ const SpeedPlotView::DataCircularBuffer &SpeedPlotView::Averager::data() const
 SpeedPlotView::SpeedPlotView(QWidget *parent)
     : QGraphicsView {parent}
 {
-    QPen greenPen;
-    greenPen.setWidthF(1.5);
-    greenPen.setColor(QColor(134, 196, 63));
-    QPen bluePen;
-    bluePen.setWidthF(1.5);
-    bluePen.setColor(QColor(50, 153, 255));
+    setFrameShape(QFrame::NoFrame);
 
-    m_properties[UP] = GraphProperties(tr("Total Upload"), bluePen);
-    m_properties[DOWN] = GraphProperties(tr("Total Download"), greenPen);
+    // The colors are set when painting
+    QPen pen;
+    pen.setWidthF(1.5);
+    m_properties[UP] = GraphProperties(tr("Total Upload"), pen);
+    m_properties[DOWN] = GraphProperties(tr("Total Download"), pen);
 
-    bluePen.setStyle(Qt::DashLine);
-    greenPen.setStyle(Qt::DashLine);
-    m_properties[PAYLOAD_UP] = GraphProperties(tr("Payload Upload"), bluePen);
-    m_properties[PAYLOAD_DOWN] = GraphProperties(tr("Payload Download"), greenPen);
+    pen.setStyle(Qt::DashLine);
+    m_properties[PAYLOAD_UP] = GraphProperties(tr("Payload Upload"), pen);
+    m_properties[PAYLOAD_DOWN] = GraphProperties(tr("Payload Download"), pen);
 
-    bluePen.setStyle(Qt::DashDotLine);
-    greenPen.setStyle(Qt::DashDotLine);
-    m_properties[OVERHEAD_UP] = GraphProperties(tr("Overhead Upload"), bluePen);
-    m_properties[OVERHEAD_DOWN] = GraphProperties(tr("Overhead Download"), greenPen);
+    pen.setStyle(Qt::DashDotLine);
+    m_properties[OVERHEAD_UP] = GraphProperties(tr("Overhead Upload"), pen);
+    m_properties[OVERHEAD_DOWN] = GraphProperties(tr("Overhead Download"), pen);
 
-    bluePen.setStyle(Qt::DashDotDotLine);
-    greenPen.setStyle(Qt::DashDotDotLine);
-    m_properties[DHT_UP] = GraphProperties(tr("DHT Upload"), bluePen);
-    m_properties[DHT_DOWN] = GraphProperties(tr("DHT Download"), greenPen);
+    pen.setStyle(Qt::DashDotDotLine);
+    m_properties[DHT_UP] = GraphProperties(tr("DHT Upload"), pen);
+    m_properties[DHT_DOWN] = GraphProperties(tr("DHT Download"), pen);
 
-    bluePen.setStyle(Qt::DotLine);
-    greenPen.setStyle(Qt::DotLine);
-    m_properties[TRACKER_UP] = GraphProperties(tr("Tracker Upload"), bluePen);
-    m_properties[TRACKER_DOWN] = GraphProperties(tr("Tracker Download"), greenPen);
+    pen.setStyle(Qt::DotLine);
+    m_properties[TRACKER_UP] = GraphProperties(tr("Tracker Upload"), pen);
+    m_properties[TRACKER_DOWN] = GraphProperties(tr("Tracker Download"), pen);
 }
 
 void SpeedPlotView::setGraphEnable(GraphID id, bool enable)
@@ -281,17 +279,26 @@ quint64 SpeedPlotView::maxYValue() const
 
 void SpeedPlotView::paintEvent(QPaintEvent *)
 {
-    QPainter painter(viewport());
+    const int LEGEND_LINE_WIDTH = 22;
+    const int LEGEND_LINE_SPACING = 6;
+    const int LEGEND_ITEM_SPACING = 18;
+    const int Y_AXIS_SPACING = 8;
 
-    QRect fullRect = viewport()->rect();
-    QRect rect = viewport()->rect();
-    QFontMetrics fontMetrics = painter.fontMetrics();
+    QPainter painter {viewport()};
+    painter.setFont(UIStyle::smallFont(font()));
+    const QFontMetrics fontMetrics = painter.fontMetrics();
+    const QColor secondaryColor = UIStyle::secondaryText(palette());
 
-    rect.adjust(4, 4, 0, -4); // Add padding
+    const auto graphPen = [this, downloadColor = UIThemeManager::instance()->getColor(u"TransferList.Downloading"_s)
+            , uploadColor = UIThemeManager::instance()->getColor(u"TransferList.Uploading"_s)](const GraphID id)
+    {
+        QPen pen = m_properties[id].pen;
+        pen.setColor(((id % 2) == DOWN) ? downloadColor : uploadColor);
+        return pen;
+    };
+
     const SplitValue niceScale = getRoundedYScale(maxYValue());
-    rect.adjust(0, fontMetrics.height(), 0, 0); // Add top padding for top speed text
 
-    // draw Y axis speed labels
     const QList<QString> speedLabels =
     {
         formatLabel(niceScale.arg, niceScale.unit),
@@ -303,114 +310,107 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
 
     int yAxisWidth = 0;
     for (const QString &label : speedLabels)
+        yAxisWidth = std::max(yAxisWidth, fontMetrics.horizontalAdvance(label));
+
+    QRect rect = viewport()->rect().adjusted((yAxisWidth + Y_AXIS_SPACING), 4, 0, -(fontMetrics.height() / 2));
+
+    // draw legend, in as many rows as needed
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPoint legendPos = rect.topLeft();
+    for (auto it = m_properties.cbegin(); it != m_properties.cend(); ++it)
     {
-        if (fontMetrics.horizontalAdvance(label) > yAxisWidth)
-            yAxisWidth = fontMetrics.horizontalAdvance(label);
-    }
+        if (!it->enable)
+            continue;
 
-    int i = 0;
-    for (const QString &label : speedLabels)
+        const int nameWidth = fontMetrics.horizontalAdvance(it->name);
+        const int itemWidth = LEGEND_LINE_WIDTH + LEGEND_LINE_SPACING + nameWidth;
+        if ((legendPos.x() > rect.left()) && ((legendPos.x() + itemWidth) > rect.right()))
+            legendPos = {rect.left(), (legendPos.y() + fontMetrics.height() + 4)};
+
+        const qreal lineY = legendPos.y() + (fontMetrics.height() / 2.0);
+        painter.setPen(graphPen(it.key()));
+        painter.drawLine(QPointF(legendPos.x(), lineY), QPointF((legendPos.x() + LEGEND_LINE_WIDTH), lineY));
+        painter.setPen(secondaryColor);
+        painter.drawText(QRect((legendPos.x() + LEGEND_LINE_WIDTH + LEGEND_LINE_SPACING), legendPos.y(), nameWidth, fontMetrics.height())
+            , (Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip), it->name);
+        legendPos.rx() += itemWidth + LEGEND_ITEM_SPACING;
+    }
+    rect.setTop(legendPos.y() + fontMetrics.height() + 10);
+    if (rect.height() < (4 * fontMetrics.height()))
+        return;  // no space left for the scale
+
+    // draw grid lines and Y axis speed labels
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    const QColor gridColor = UIStyle::separator(palette());
+    for (int i = 0; i < speedLabels.size(); ++i)
     {
-        QRectF labelRect(rect.topLeft() + QPointF(-yAxisWidth, (i++) * 0.25 * rect.height() - fontMetrics.height()),
-                         QSizeF(2 * yAxisWidth, fontMetrics.height()));
-        painter.drawText(labelRect, label, Qt::AlignRight | Qt::AlignTop);
+        const int y = rect.top() + ((i * rect.height()) / (speedLabels.size() - 1));
+        painter.fillRect(rect.left(), y, rect.width(), 1, gridColor);
+
+        // there is no scale without any data
+        if ((niceScale.arg == 0) && (i < (speedLabels.size() - 1)))
+            continue;
+
+        painter.setPen(secondaryColor);
+        painter.drawText(QRect(0, (y - (fontMetrics.height() / 2)), yAxisWidth, fontMetrics.height())
+            , (Qt::AlignRight | Qt::AlignVCenter), speedLabels[i]);
     }
-
-    // draw grid lines
-    rect.adjust(yAxisWidth + 4, 0, 0, 0);
-
-    QPen gridPen;
-    gridPen.setStyle(Qt::DashLine);
-    gridPen.setWidthF(1);
-    gridPen.setColor(QColor(128, 128, 128, 128));
-    painter.setPen(gridPen);
-
-    painter.drawLine(fullRect.left(), rect.top(), rect.right(), rect.top());
-    painter.drawLine(fullRect.left(), rect.top() + 0.25 * rect.height(), rect.right(), rect.top() + 0.25 * rect.height());
-    painter.drawLine(fullRect.left(), rect.top() + 0.50 * rect.height(), rect.right(), rect.top() + 0.50 * rect.height());
-    painter.drawLine(fullRect.left(), rect.top() + 0.75 * rect.height(), rect.right(), rect.top() + 0.75 * rect.height());
-    painter.drawLine(fullRect.left(), rect.bottom(), rect.right(), rect.bottom());
-
-    const int TIME_AXIS_DIVISIONS = 6;
-    for (int i = 0; i < TIME_AXIS_DIVISIONS; ++i)
-    {
-        const int x = rect.left() + (i * rect.width()) / TIME_AXIS_DIVISIONS;
-        painter.drawLine(x, fullRect.top(), x, fullRect.bottom());
-    }
-
-    // Set antialiasing for graphs
-    painter.setRenderHints(QPainter::Antialiasing);
 
     // draw graphs
     // averager is duration based, it may go little above the maxDuration
-    painter.setClipping(true);
-    painter.setClipRect(rect);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setClipRect(rect.adjusted(0, -1, 0, 1));
 
     const DataCircularBuffer &queue = currentData();
+    if (queue.empty())
+        return;
 
     // last point will be drawn at x=0, so we don't need it in the calculation of xTickSize
-    const milliseconds lastDuration {queue.empty() ? 0ms : queue.back().duration};
+    const milliseconds lastDuration {queue.back().duration};
     const qreal xTickSize = static_cast<qreal>(rect.width()) / (m_currentMaxDuration - lastDuration).count();
     const qreal yMultiplier = (niceScale.arg == 0) ? 0 : (static_cast<qreal>(rect.height()) / niceScale.sizeInBytes());
+    const qreal graphRight = rect.x() + rect.width();
+    const qreal graphBottom = rect.y() + rect.height();
 
     for (int id = UP; id < NB_GRAPHS; ++id)
     {
-        if (!m_properties[static_cast<GraphID>(id)].enable)
+        const auto graphID = static_cast<GraphID>(id);
+        if (!m_properties[graphID].enable)
             continue;
 
-        QList<QPoint> points;
+        QPolygonF points;
+        points.reserve(queue.size() + 2);
         milliseconds duration {0};
 
         for (int i = static_cast<int>(queue.size()) - 1; i >= 0; --i)
         {
-            const int newX = rect.right() - (duration.count() * xTickSize);
-            const int newY = rect.bottom() - (queue[i].data[id] * yMultiplier);
-            points.push_back(QPoint(newX, newY));
+            points.emplaceBack((graphRight - (duration.count() * xTickSize)), (graphBottom - (queue[i].data[id] * yMultiplier)));
 
             duration += queue[i].duration;
             if (duration >= m_currentMaxDuration)
                 break;
         }
 
-        painter.setPen(m_properties[static_cast<GraphID>(id)].pen);
-        painter.drawPolyline(points.data(), points.size());
-    }
-    painter.setClipping(false);
+        const QPen pen = graphPen(graphID);
+        painter.setPen(pen);
 
-    // draw legend
-    QPoint legendTopLeft(rect.left() + 4, fullRect.top() + 4);
+        // The time to stroke an antialiased line grows much faster than its length,
+        // so draw it in short pieces that share their end points
+        const qsizetype LINE_CHUNK = 16;
+        for (qsizetype i = 0; i < (points.size() - 1); i += LINE_CHUNK)
+            painter.drawPolyline((points.constData() + i), static_cast<int>(std::min((LINE_CHUNK + 1), (points.size() - i))));
 
-    qreal legendHeight = 0;
-    int legendWidth = 0;
-    for (const auto &property : asConst(m_properties))
-    {
-        if (!property.enable)
-            continue;
-
-        if (fontMetrics.horizontalAdvance(property.name) > legendWidth)
-            legendWidth = fontMetrics.horizontalAdvance(property.name);
-        legendHeight += 1.5 * fontMetrics.height();
-    }
-
-    QRectF legendBackgroundRect(QPoint(legendTopLeft.x() - 4, legendTopLeft.y() - 4), QSizeF(legendWidth + 8, legendHeight + 8));
-    QColor legendBackgroundColor = QWidget::palette().color(QWidget::backgroundRole());
-    legendBackgroundColor.setAlpha(128);  // 50% transparent
-    painter.fillRect(legendBackgroundRect, legendBackgroundColor);
-
-    i = 0;
-    for (const auto &property : asConst(m_properties))
-    {
-        if (!property.enable)
-            continue;
-
-        const int nameSize = fontMetrics.horizontalAdvance(property.name);
-        const qreal indent = 1.5 * (i++) * fontMetrics.height();
-
-        painter.setPen(property.pen);
-        painter.drawLine(legendTopLeft + QPointF(0, indent + fontMetrics.height()),
-                         legendTopLeft + QPointF(nameSize, indent + fontMetrics.height()));
-        painter.drawText(QRectF(legendTopLeft + QPointF(0, indent), QSizeF(2 * nameSize, fontMetrics.height())),
-                         property.name, QTextOption(Qt::AlignVCenter));
+        if ((graphID == UP) || (graphID == DOWN))
+        {
+            QColor fillColor = pen.color();
+            fillColor.setAlphaF(0.13f);
+            points.emplaceBack(points.last().x(), graphBottom);
+            points.emplaceBack(graphRight, graphBottom);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(fillColor);
+            painter.drawPolygon(points);
+            painter.setBrush(Qt::NoBrush);
+        }
     }
 }
 

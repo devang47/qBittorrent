@@ -37,6 +37,7 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QMenu>
+#include <QPalette>
 #include <QStringList>
 #include <QStyle>
 
@@ -322,6 +323,12 @@ Private::FileComboEdit::FileComboEdit(QWidget *parent)
 {
     setEditable(true);
     setLineEdit(new FileLineEdit(this));
+    // The combo box paints the background of its editor
+    QPalette editorPalette;
+    editorPalette.setColor(QPalette::Base, Qt::transparent);
+    lineEdit()->setPalette(editorPalette);
+    // Use the same width regardless of how long the paths are
+    setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 }
 
 void Private::FileComboEdit::completeDirectoriesOnly(bool completeDirsOnly)

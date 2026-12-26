@@ -36,7 +36,6 @@
 
 #include "base/global.h"
 #include "base/path.h"
-#include "base/utils/io.h"
 
 namespace
 {
@@ -76,30 +75,42 @@ struct DataFieldDescriptor
     };
 };
 
-GeoIPDatabase::GeoIPDatabase(const QByteArray &data)
-    : m_data {data}
+GeoIPDatabase::GeoIPDatabase(const QByteArray &data, std::unique_ptr<QFile> file)
+    : m_file {std::move(file)}
+    , m_data {data}
 {
 }
+
+GeoIPDatabase::~GeoIPDatabase() = default;
 
 GeoIPDatabase *GeoIPDatabase::load(const Path &filename, QString &error)
 {
     error.clear();
 
-    const auto readResult = Utils::IO::readFile(filename, MAX_FILE_SIZE);
-    if (!readResult)
+    auto file = std::make_unique<QFile>(filename.data());
+    if (!file->open(QIODevice::ReadOnly))
     {
-        error = readResult.error().message;
+        error = file->errorString();
         return nullptr;
     }
 
-    const QByteArray &data = readResult.value();
-    if (data.size() <= 0)
+    const qint64 fileSize = file->size();
+    if ((fileSize <= 0) || (fileSize > MAX_FILE_SIZE))
     {
         error = tr("Unsupported database file size.");
         return nullptr;
     }
 
-    auto *db = new GeoIPDatabase(data);
+    // Lookups read only a small part of the file, so don't keep all of it in memory.
+    // The file is never changed in place: an update replaces it with a new one.
+    const uchar *fileData = file->map(0, fileSize);
+    if (!fileData)
+    {
+        error = file->errorString();
+        return nullptr;
+    }
+
+    auto *db = new GeoIPDatabase(QByteArray::fromRawData(reinterpret_cast<const char *>(fileData), fileSize), std::move(file));
     if (!db->parseMetadata(db->readMetadata(), error) || !db->loadDB(error))
     {
         delete db;

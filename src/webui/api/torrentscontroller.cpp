@@ -66,7 +66,6 @@
 #include "base/utils/dict.h"
 #include "base/utils/fs.h"
 #include "base/utils/io.h"
-#include "base/utils/sslkey.h"
 #include "base/utils/string.h"
 #include "apierror.h"
 #include "apistatus.h"
@@ -1225,12 +1224,10 @@ void TorrentsController::addAction()
             .mode = shareLimitsMode,
             .action = shareLimitAction
         },
-        .sslParameters =
-        {
-            .certificate = QSslCertificate(params()[KEY_PROP_SSL_CERTIFICATE].toLatin1()),
-            .privateKey = Utils::SSLKey::load(params()[KEY_PROP_SSL_PRIVATEKEY].toLatin1()),
-            .dhParams = params()[KEY_PROP_SSL_DHPARAMS].toLatin1()
-        }
+        .sslParameters = BitTorrent::SSLParameters::fromPem(
+            params()[KEY_PROP_SSL_CERTIFICATE].toLatin1(),
+            params()[KEY_PROP_SSL_PRIVATEKEY].toLatin1(),
+            params()[KEY_PROP_SSL_DHPARAMS].toLatin1())
     };
 
 
@@ -2237,8 +2234,8 @@ void TorrentsController::SSLParametersAction()
     const BitTorrent::SSLParameters sslParams = torrent->getSSLParameters();
     const QJsonObject ret
     {
-        {KEY_PROP_SSL_CERTIFICATE, QString::fromLatin1(sslParams.certificate.toPem())},
-        {KEY_PROP_SSL_PRIVATEKEY, QString::fromLatin1(sslParams.privateKey.toPem())},
+        {KEY_PROP_SSL_CERTIFICATE, QString::fromLatin1(sslParams.certificate)},
+        {KEY_PROP_SSL_PRIVATEKEY, QString::fromLatin1(sslParams.privateKey)},
         {KEY_PROP_SSL_DHPARAMS, QString::fromLatin1(sslParams.dhParams)}
     };
     setResult(ret);
@@ -2253,12 +2250,10 @@ void TorrentsController::setSSLParametersAction()
     if (!torrent)
         throw APIError(APIErrorType::NotFound);
 
-    const BitTorrent::SSLParameters sslParams
-    {
-        .certificate = QSslCertificate(params()[KEY_PROP_SSL_CERTIFICATE].toLatin1()),
-        .privateKey = Utils::SSLKey::load(params()[KEY_PROP_SSL_PRIVATEKEY].toLatin1()),
-        .dhParams = params()[KEY_PROP_SSL_DHPARAMS].toLatin1()
-    };
+    const auto sslParams = BitTorrent::SSLParameters::fromPem(
+        params()[KEY_PROP_SSL_CERTIFICATE].toLatin1(),
+        params()[KEY_PROP_SSL_PRIVATEKEY].toLatin1(),
+        params()[KEY_PROP_SSL_DHPARAMS].toLatin1());
     if (!sslParams.isValid())
         throw APIError(APIErrorType::BadData);
 

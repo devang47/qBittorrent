@@ -28,6 +28,11 @@
 
 #pragma once
 
+#include <optional>
+#include <vector>
+
+#include <QCollatorSortKey>
+#include <QHash>
 #include <QSortFilterProxyModel>
 
 #include "base/settingvalue.h"
@@ -47,6 +52,7 @@ class TransferListSortModel final : public QSortFilterProxyModel
 public:
     explicit TransferListSortModel(QObject *parent = nullptr);
 
+    void setSourceModel(QAbstractItemModel *sourceModel) override;
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
 
     void setStatusFilter(TorrentFilter::Status status);
@@ -58,6 +64,14 @@ public:
     void setAnnounceStatusFilter(const std::optional<BitTorrent::TorrentAnnounceStatus> &announceStatus);
 
 private:
+    struct TextKey
+    {
+        quint64 generation;
+        QString text;
+        QCollatorSortKey key;
+    };
+
+    const QCollatorSortKey &textKey(const QModelIndex &index) const;
     int compare(const QModelIndex &left, const QModelIndex &right) const;
 
     bool lessThan(const QModelIndex &left, const QModelIndex &right) const override;
@@ -71,4 +85,6 @@ private:
     int m_lastSortOrder = 0;
 
     Utils::Compare::NaturalCompare<Qt::CaseInsensitive> m_naturalCompare;
+    mutable QHash<int, std::vector<std::optional<TextKey>>> m_textKeys;  // column -> keys by source row
+    quint64 m_textKeysGeneration = 0;
 };

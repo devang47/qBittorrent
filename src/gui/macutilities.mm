@@ -29,24 +29,54 @@
 #include "macutilities.h"
 
 #import <Cocoa/Cocoa.h>
+#import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
+#import <IOSurface/IOSurfaceRef.h>
+#import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UserNotifications.h>
 #include <objc/message.h>
 
+#include <QtGui/private/qimage_p.h>
+#include <QtGui/qpa/qplatformbackingstore.h>
+#include <QBackingStore>
 #include <QCoreApplication>
 #include <QMenu>
 #include <QPixmap>
 #include <QSize>
 #include <QString>
+#include <QThread>
+#include <QWidget>
 
 #include "base/logger.h"
 #include "base/path.h"
 
 QImage qt_mac_toQImage(CGImageRef image);
 
+#ifdef QT_STATIC
+// Qt calls this for every font size and it takes more than 1 ms each time, but the result is only needed for listing the
+// axes of variable fonts (`QFontInfo::variableAxes()`), which isn't used here. This one replaces the system function in Qt.
+extern "C" CFArrayRef CTFontCopyVariationAxes([[maybe_unused]] const CTFontRef font)
+{
+    return nullptr;
+}
+#endif
+
 namespace MacUtils
 {
+    void preloadIconSupport()
+    {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^
+        {
+            @autoreleasepool
+            {
+                NSImage *image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
+                NSRect rect = NSMakeRect(0, 0, 16, 16);
+                [image CGImageForProposedRect:&rect context:nil hints:nil];
+            }
+        });
+    }
+
     QPixmap pixmapForExtension(const QString &ext, const QSize &size)
     {
         @autoreleasepool
@@ -98,11 +128,18 @@ namespace MacUtils
                     (UNAuthorizationOptionAlert + UNAuthorizationOptionSound)
                             completionHandler:^([[maybe_unused]] BOOL granted, NSError * _Nullable error)
                             {
-                                if (error)
+                                if (!error)
+                                    return;
+
+                                // This runs on another thread, and the application may be about to exit
+                                dispatch_async(dispatch_get_main_queue(), ^
                                 {
+                                    if (!Logger::instance())
+                                        return;
+
                                     LogMsg(QCoreApplication::translate("MacUtils", "Permission for notifications not granted. Error: \"%1\"").arg
                                                                                (QString::fromNSString(error.localizedDescription)), Log::WARNING);
-                                }
+                                });
                             }];
         }
     }
@@ -251,6 +288,117 @@ namespace MacUtils
             // Set it as the Window menu for the application
             // macOS will automatically populate it with the remaining standard window operations
             [NSApp setWindowsMenu:nsWindowMenu];
+        }
+    }
+
+    void flushWindows()
+    {
+        [CATransaction flush];
+    }
+
+    void releaseSpareWindowBuffers(const QWidget *window, const bool keepOne)
+    {
+        QBackingStore *store = window->backingStore();
+        if (!store || store->size().isEmpty())
+            return;
+
+        // Qt paints to any buffer that isn't in use and replaces the buffer first if it has a wrong size.
+        // So make it replace the spare ones with tiny ones.
+        const auto selectBuffer = [store](const QSize &size) -> IOSurfaceRef
+        {
+            store->resize(size);
+            store->beginPaint({});
+            // the image is a view of the buffer
+            auto *image = static_cast<QImage *>(store->handle()->paintDevice());
+            auto surface = static_cast<IOSurfaceRef>(image->data_ptr()->cleanupInfo);
+            store->endPaint();
+            return surface;
+        };
+
+        const QSize size = store->size();
+        const QSize tinySize {1, 1};
+        // Qt selects another buffer the next time if this one is in use
+        IOSurfaceRef first = selectBuffer(keepOne ? size : tinySize);
+        IOSurfaceIncrementUseCount(first);
+        IOSurfaceRef second = selectBuffer(tinySize);
+        if (keepOne)
+        {
+            // Qt prefers the last selected buffer
+            IOSurfaceIncrementUseCount(second);
+            IOSurfaceDecrementUseCount(first);
+            selectBuffer(size);
+            IOSurfaceDecrementUseCount(second);
+        }
+        else
+        {
+            IOSurfaceDecrementUseCount(first);
+            store->resize(size);
+        }
+    }
+
+    void beginHidingWindow(const QWidget *window)
+    {
+        NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+        QBackingStore *store = window->backingStore();
+        // The full screen animation needs the image
+        if (!store || !nsWindow.visible || window->isFullScreen())
+            return;
+
+        // The window server keeps the last image of a window even when it isn't on the screen anymore, so replace it
+        // before that. The wrong size also makes Qt paint the whole window when it is shown again.
+        const QRect rect {0, 0, 1, 1};
+        nsWindow.alphaValue = 0;
+        store->resize(rect.size());
+        store->beginPaint(rect);
+        store->endPaint();
+        store->flush(rect);
+        [CATransaction flush];
+        // Wait until the window server gets it, there is no notification about that. It takes a frame at most
+        QThread::msleep(30);
+    }
+
+    void endHidingWindow(const QWidget *window)
+    {
+        [reinterpret_cast<NSView *>(window->winId()) window].alphaValue = 1;
+    }
+
+    void releaseBuffersWhenAppIsHidden(const QWidget *window)
+    {
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserverForName:NSApplicationWillHideNotification object:nil queue:nil
+            usingBlock:^(NSNotification *) { beginHidingWindow(window); }];
+        [center addObserverForName:NSApplicationDidHideNotification object:nil queue:nil
+            usingBlock:^(NSNotification *) { endHidingWindow(window); }];
+    }
+
+    void setTitleBarHostsToolBar(const QWidget *window, const bool value)
+    {
+        @autoreleasepool
+        {
+            NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+            if (!nsWindow.toolbar)
+            {
+                // An empty toolbar is the supported way to get a taller title bar with centered window buttons
+                nsWindow.toolbar = [[[NSToolbar alloc] initWithIdentifier:@"MainWindow"] autorelease];
+                nsWindow.toolbarStyle = NSWindowToolbarStyleUnified;
+                nsWindow.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+            }
+            nsWindow.toolbar.visible = value;
+            nsWindow.titleVisibility = value ? NSWindowTitleHidden : NSWindowTitleVisible;
+        }
+    }
+
+    void performTitleBarDoubleClickAction(const QWidget *window)
+    {
+        @autoreleasepool
+        {
+            NSWindow *nsWindow = [reinterpret_cast<NSView *>(window->winId()) window];
+            // System Settings > Desktop & Dock
+            NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+            if ([action isEqualToString:@"Minimize"])
+                [nsWindow performMiniaturize:nil];
+            else if (![action isEqualToString:@"None"])
+                [nsWindow performZoom:nil];
         }
     }
 }

@@ -36,9 +36,13 @@ class QMenu;
 class QPixmap;
 class QSize;
 class QString;
+class QWidget;
 
 namespace MacUtils
 {
+    // Makes the system load what it needs for icons on another thread while the application is being created
+    void preloadIconSupport();
+
     QPixmap pixmapForExtension(const QString &ext, const QSize &size);
     void overrideDockClickHandler(bool (*dockClickHandler)(id, SEL, ...));
     void askForNotificationPermission();
@@ -54,4 +58,20 @@ namespace MacUtils
     void setBadgeLabelText(const QString &text);
 
     void setupWindowMenu(QMenu *windowMenu);
+
+    // Draws the shown windows now instead of after the pending events
+    void flushWindows();
+
+    // Qt keeps up to 3 images of a window (15 MB each for 1200x760 on a Retina display).
+    // Frees all of them except the visible one and, optionally, the one to paint to. Qt creates them again when needed
+    void releaseSpareWindowBuffers(const QWidget *window, bool keepOne);
+    // Also free the visible one. The window must be hidden in between
+    void beginHidingWindow(const QWidget *window);
+    void endHidingWindow(const QWidget *window);
+    // The window must exist as long as the application
+    void releaseBuffersWhenAppIsHidden(const QWidget *window);
+
+    // Makes the title bar as tall as the toolbar that is placed in it and hides the title
+    void setTitleBarHostsToolBar(const QWidget *window, bool value);
+    void performTitleBarDoubleClickAction(const QWidget *window);
 }

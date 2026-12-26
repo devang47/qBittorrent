@@ -32,6 +32,7 @@
 #include <QLineEdit>
 
 class QKeyEvent;
+class QMenu;
 class QTimer;
 
 class LineEdit final : public QLineEdit
@@ -42,11 +43,21 @@ class LineEdit final : public QLineEdit
 public:
     explicit LineEdit(QWidget *parent = nullptr);
 
+    // Opens `menu` when the magnifier is clicked
+    void setOptionsMenu(QMenu *menu);
+
 signals:
     void textUpdated(const QString &text);
 
 private:
     void keyPressEvent(QKeyEvent *event) override;
+#ifdef Q_OS_MACOS
+    void changeEvent(QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
 
+    void updatePalette();
+#endif
+
+    QAction *m_searchAction = nullptr;
     QTimer *m_delayedTextChangedTimer = nullptr;
 };

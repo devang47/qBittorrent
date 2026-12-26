@@ -69,9 +69,6 @@ class OptionsDialog final : public GUIApplicationComponent<QDialog>
         TAB_CONNECTION,
         TAB_SPEED,
         TAB_BITTORRENT,
-        TAB_SEARCH,
-        TAB_RSS,
-        TAB_WEBUI,
         TAB_ADVANCED
     };
 
@@ -82,38 +79,19 @@ public:
 public slots:
     void showConnectionTab();
     void showSpeedWidgetSetting();
-    void showRSSTab();
 
 private slots:
     void adjustProxyOptions();
-    void changeSMTPEncryptionPortInfoLabel();
     void on_buttonBox_accepted();
     void on_buttonBox_rejected();
     void enableApplyButton();
     void toggleComboRatioLimitAct();
     void changePage(QListWidgetItem *, QListWidgetItem *);
     void loadSplitterState();
-    void handleWatchedFolderViewSelectionChanged();
-    void editWatchedFolderOptions(const QModelIndex &index);
     void on_IpFilterRefreshBtn_clicked();
     void handleIPFilterParsed(bool error, int ruleCount);
     void on_banListButton_clicked();
-    void on_IPSubnetWhitelistButton_clicked();
     void on_randomButton_clicked();
-    void on_addWatchedFolderButton_clicked();
-    void on_editWatchedFolderButton_clicked();
-    void on_removeWatchedFolderButton_clicked();
-    void setLocale(const QString &localeStr);
-
-#ifndef DISABLE_WEBUI
-    void webUIHttpsCertChanged(const Path &path);
-    void webUIHttpsKeyChanged(const Path &path);
-    void on_registerDNSBtn_clicked();
-    void onBtnWebUIAPIKeyCopyClicked();
-    void onBtnWebUIAPIKeyRotateClicked();
-    void onBtnWebUIAPIKeyDeleteClicked();
-    void setupWebUIAPIKey();
-#endif
 
 private:
     void showEvent(QShowEvent *e) override;
@@ -137,22 +115,9 @@ private:
     void loadBittorrentTabOptions();
     void saveBittorrentTabOptions() const;
 
-    void loadRSSTabOptions();
-    void saveRSSTabOptions() const;
-
-    void loadSearchTabOptions();
-    void saveSearchTabOptions() const;
-
-#ifndef DISABLE_WEBUI
-    void loadWebUITabOptions();
-    void saveWebUITabOptions() const;
-#endif // DISABLE_WEBUI
-
     // General options
-    void initializeLanguageCombo();
     void initializeStyleCombo();
     void initializeColorSchemeOptions();
-    QString getLocale() const;
     bool isSplashScreenDisabled() const;
 #ifdef Q_OS_WIN
     bool WinStartup() const;
@@ -190,14 +155,6 @@ private:
     int getMaxActiveDownloads() const;
     int getMaxActiveUploads() const;
     int getMaxActiveTorrents() const;
-    // WebUI
-#ifndef DISABLE_WEBUI
-    bool isWebUIEnabled() const;
-    QString webUIUsername() const;
-    QString webUIPassword() const;
-    bool webUIAuthenticationOk();
-    bool isAlternativeWebUIPathValid();
-#endif
 
     bool schedTimesOk();
 
@@ -211,8 +168,4 @@ private:
     AdvancedSettings *m_advancedSettings = nullptr;
 
     bool m_refreshingIpFilter = false;
-
-#ifndef DISABLE_WEBUI
-    QString m_currentAPIKey;
-#endif
 };

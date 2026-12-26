@@ -39,6 +39,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QSet>
 #include <QShortcut>
@@ -65,12 +66,12 @@
 #include "speedlimitdialog.h"
 #include "torrentcategorydialog.h"
 #include "torrentcontentlayoutdialog.h"
-#include "torrentcreatordialog.h"
 #include "torrentoptionsdialog.h"
 #include "trackerentriesdialog.h"
 #include "transferlistdelegate.h"
 #include "transferlistsortmodel.h"
 #include "tristateaction.h"
+#include "uistyle.h"
 #include "uithememanager.h"
 #include "utils.h"
 #include "utils/keysequence.h"
@@ -82,6 +83,69 @@
 
 namespace
 {
+    const int MIN_NAME_WIDTH = 220;
+    const int SORT_INDICATOR_SPACE = 12;
+
+    // Plain header without the dividers of the native one
+    class HeaderView final : public QHeaderView
+    {
+    public:
+        explicit HeaderView(QWidget *parent)
+            : QHeaderView(Qt::Horizontal, parent)
+        {
+            // same as the default header of `QTreeView`
+            setSectionsMovable(true);
+            setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+            setMinimumHeight(26);
+        }
+
+    private:
+        void paintEvent(QPaintEvent *event) override
+        {
+            QHeaderView::paintEvent(event);
+
+            QPainter painter {viewport()};
+            // Area next to the last column
+            if (const int end = length() - offset(); (end < viewport()->width()) && !isRightToLeft())
+                painter.fillRect(end, 0, (viewport()->width() - end), viewport()->height(), palette().base());
+            painter.fillRect(0, (viewport()->height() - 1), viewport()->width(), 1, UIStyle::separator(palette()));
+        }
+
+        void paintSection(QPainter *painter, const QRect &rect, const int logicalIndex) const override
+        {
+            QStyleOptionHeaderV2 option;
+            initStyleOption(&option);
+            option.rect = rect;
+            initStyleOptionForIndex(&option, logicalIndex);
+
+            painter->fillRect(rect, palette().base());
+
+            const bool isSorted = (option.sortIndicator != QStyleOptionHeader::None);
+            const Qt::Alignment alignment = QStyle::visualAlignment(option.direction, option.textAlignment);
+            const QRect contentRect = rect.adjusted(TransferListDelegate::CELL_PADDING, 0, -TransferListDelegate::CELL_PADDING, 0);
+
+            painter->save();
+            painter->setFont(UIStyle::smallFont(font()));
+            painter->setPen(option.state.testFlag(QStyle::State_Sunken) ? palette().color(QPalette::Text) : UIStyle::secondaryText(palette()));
+
+            const int textWidth = contentRect.width() - (isSorted ? SORT_INDICATOR_SPACE : 0);
+            QRect textRect;
+            painter->drawText(contentRect, (alignment | Qt::TextSingleLine), painter->fontMetrics().elidedText(option.text, textElideMode(), textWidth), &textRect);
+
+            if (isSorted)
+            {
+                // Placed next to the text, at the side that has free space
+                const qreal x = alignment.testFlag(Qt::AlignRight) ? (textRect.left() - 10) : (textRect.right() + 5);
+                const qreal y = rect.center().y() + 0.5;
+                const qreal offset = (sortIndicatorOrder() == Qt::AscendingOrder) ? 1.5 : -1.5;
+                painter->setRenderHint(QPainter::Antialiasing);
+                painter->drawPolyline(QPolygonF({{x, (y + offset)}, {(x + 3), (y - offset)}, {(x + 6), (y + offset)}}));
+            }
+            painter->restore();
+        }
+    };
+
     QList<BitTorrent::TorrentID> extractIDs(const QList<BitTorrent::Torrent *> &torrents)
     {
         QList<BitTorrent::TorrentID> torrentIDs;
@@ -105,13 +169,13 @@ namespace
         return false;
     }
 
-    void removeTorrents(const QList<BitTorrent::Torrent *> &torrents, const bool isDeleteFileSelected)
+    void removeTorrents(const QList<BitTorrent::TorrentID> &torrentIDs, const bool isDeleteFileSelected)
     {
         auto *session = BitTorrent::Session::instance();
         const BitTorrent::TorrentRemoveOption removeOption = isDeleteFileSelected
                 ? BitTorrent::TorrentRemoveOption::RemoveContent : BitTorrent::TorrentRemoveOption::KeepContent;
-        for (const BitTorrent::Torrent *torrent : torrents)
-            session->removeTorrent(torrent->id(), removeOption);
+        for (const BitTorrent::TorrentID &torrentID : torrentIDs)
+            session->removeTorrent(torrentID, removeOption);
     }
 }
 
@@ -120,6 +184,8 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     , m_listModel {new TransferListModel(this)}
     , m_sortFilterModel {new TransferListSortModel(this)}
 {
+    setHeader(new HeaderView(this));
+
     // Load settings
     const bool columnLoaded = loadSettings();
 
@@ -135,6 +201,7 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     setModel(m_sortFilterModel);
 
     // Visual settings
+    setFrameShape(QFrame::NoFrame);
     setUniformRowHeights(true);
     setRootIsDecorated(false);
     setAllColumnsShowFocus(true);
@@ -145,6 +212,7 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     setAcceptDrops(true);
     setDragDropMode(QAbstractItemView::DropOnly);
     setDropIndicatorShown(true);
+    viewport()->setAttribute(Qt::WA_Hover);
 #if defined(Q_OS_MACOS)
     setAttribute(Qt::WA_MacShowFocusRect, false);
     new MacOSShiftClickHandler(this);
@@ -153,33 +221,21 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     header()->setStretchLastSection(false);
     header()->setTextElideMode(Qt::ElideRight);
 
-    // Default hidden columns
+    // Default columns. The second line of the name column shows status, size, ETA and ratio
     if (!columnLoaded)
     {
-        setColumnHidden(TransferListModel::TR_CREATE_DATE, true);
-        setColumnHidden(TransferListModel::TR_ADD_DATE, true);
-        setColumnHidden(TransferListModel::TR_SEED_DATE, true);
-        setColumnHidden(TransferListModel::TR_UPLIMIT, true);
-        setColumnHidden(TransferListModel::TR_DLLIMIT, true);
-        setColumnHidden(TransferListModel::TR_TRACKER, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_DOWNLOADED, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_UPLOADED, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_DOWNLOADED_SESSION, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_UPLOADED_SESSION, true);
-        setColumnHidden(TransferListModel::TR_AMOUNT_LEFT, true);
-        setColumnHidden(TransferListModel::TR_TIME_ELAPSED, true);
-        setColumnHidden(TransferListModel::TR_SAVE_PATH, true);
-        setColumnHidden(TransferListModel::TR_DOWNLOAD_PATH, true);
-        setColumnHidden(TransferListModel::TR_INFOHASH_V1, true);
-        setColumnHidden(TransferListModel::TR_INFOHASH_V2, true);
-        setColumnHidden(TransferListModel::TR_COMPLETED, true);
-        setColumnHidden(TransferListModel::TR_RATIO_LIMIT, true);
-        setColumnHidden(TransferListModel::TR_POPULARITY, true);
-        setColumnHidden(TransferListModel::TR_SEEN_COMPLETE_DATE, true);
-        setColumnHidden(TransferListModel::TR_LAST_ACTIVITY, true);
-        setColumnHidden(TransferListModel::TR_TOTAL_SIZE, true);
-        setColumnHidden(TransferListModel::TR_REANNOUNCE, true);
-        setColumnHidden(TransferListModel::TR_PRIVATE, true);
+        for (int i = 0; i < TransferListModel::NB_COLUMNS; ++i)
+        {
+            const bool isDefault = (i == TransferListModel::TR_QUEUE_POSITION) || (i == TransferListModel::TR_NAME)
+                    || (i == TransferListModel::TR_PROGRESS) || (i == TransferListModel::TR_DLSPEED) || (i == TransferListModel::TR_UPSPEED);
+            setColumnHidden(i, !isDefault);
+        }
+        setColumnWidth(TransferListModel::TR_QUEUE_POSITION, 48);
+        setColumnWidth(TransferListModel::TR_NAME, 300);
+        setColumnWidth(TransferListModel::TR_PROGRESS, 160);
+        setColumnWidth(TransferListModel::TR_DLSPEED, 100);
+        setColumnWidth(TransferListModel::TR_UPSPEED, 100);
+        m_fitNameColumn = true;
     }
 
     //Ensure that at least one column is visible at all times
@@ -213,6 +269,14 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     connect(header(), &QWidget::customContextMenuRequested, this, &TransferListWidget::displayColumnHeaderMenu);
     connect(header(), &QHeaderView::sectionMoved, this, &TransferListWidget::saveSettings);
     connect(header(), &QHeaderView::sectionResized, this, &TransferListWidget::saveSettings);
+    connect(header(), &QHeaderView::sectionResized, this, [this](const int, const int oldSize, const int newSize)
+    {
+        // Columns are also resized when they are shown or hidden
+        if ((oldSize == 0) || (newSize == 0))
+            QMetaObject::invokeMethod(this, &TransferListWidget::fitNameColumn, Qt::QueuedConnection);
+        else if (isVisible())
+            m_fitNameColumn = false;  // resized by user
+    });
     connect(header(), &QHeaderView::sortIndicatorChanged, this, &TransferListWidget::saveSettings);
 
     const auto *editHotkey = new QShortcut(Qt::Key_F2, this, nullptr, nullptr, Qt::WidgetShortcut);
@@ -350,19 +414,19 @@ void TransferListWidget::setSelectedTorrentsLocation()
     fileDialog->setAttribute(Qt::WA_DeleteOnClose);
     fileDialog->setFileMode(QFileDialog::Directory);
     fileDialog->setOptions(QFileDialog::DontConfirmOverwrite | QFileDialog::ShowDirsOnly | QFileDialog::HideNameFilterDetails);
-    connect(fileDialog, &QDialog::accepted, this, [this, fileDialog]()
+    connect(fileDialog, &QDialog::accepted, this, [fileDialog, torrentIDs = extractIDs(torrents)]()
     {
-        const QList<BitTorrent::Torrent *> torrents = getSelectedTorrents();
-        if (torrents.isEmpty())
-            return;
-
         const Path newLocation {fileDialog->selectedFiles().constFirst()};
         if (!newLocation.exists())
             return;
 
         // Actually move storage
-        for (BitTorrent::Torrent *const torrent : torrents)
+        for (const BitTorrent::TorrentID &torrentID : torrentIDs)
         {
+            BitTorrent::Torrent *const torrent = BitTorrent::Session::instance()->getTorrent(torrentID);
+            if (!torrent)
+                continue;
+
             torrent->setAutoTMMEnabled(false);
             torrent->setSavePath(newLocation);
         }
@@ -438,17 +502,16 @@ void TransferListWidget::deleteSelectedTorrents(const bool deleteLocalFiles)
     {
         auto *dialog = new DeletionConfirmationDialog(this, torrents.size(), torrents[0]->name(), deleteLocalFiles);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(dialog, &DeletionConfirmationDialog::accepted, this, [this, dialog]()
+        connect(dialog, &DeletionConfirmationDialog::accepted, this, [dialog, torrentIDs = extractIDs(torrents)]()
         {
-            // Some torrents might be removed when waiting for user input, so refetch the torrent list
-            // NOTE: this will only work when dialog is modal
-            removeTorrents(getSelectedTorrents(), dialog->isRemoveContentSelected());
+            // Selection and filters can change when waiting for user input, so act only on the torrents the user was asked about
+            removeTorrents(torrentIDs, dialog->isRemoveContentSelected());
         });
         dialog->open();
     }
     else
     {
-        removeTorrents(torrents, deleteLocalFiles);
+        removeTorrents(extractIDs(torrents), deleteLocalFiles);
     }
 }
 
@@ -461,17 +524,16 @@ void TransferListWidget::deleteVisibleTorrents()
     {
         auto *dialog = new DeletionConfirmationDialog(this, torrents.size(), torrents[0]->name(), false);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        connect(dialog, &DeletionConfirmationDialog::accepted, this, [this, dialog]()
+        connect(dialog, &DeletionConfirmationDialog::accepted, this, [dialog, torrentIDs = extractIDs(torrents)]()
         {
-            // Some torrents might be removed when waiting for user input, so refetch the torrent list
-            // NOTE: this will only work when dialog is modal
-            removeTorrents(getVisibleTorrents(), dialog->isRemoveContentSelected());
+            // Selection and filters can change when waiting for user input, so act only on the torrents the user was asked about
+            removeTorrents(torrentIDs, dialog->isRemoveContentSelected());
         });
         dialog->open();
     }
     else
     {
-        removeTorrents(torrents, false);
+        removeTorrents(extractIDs(torrents), false);
     }
 }
 
@@ -1412,6 +1474,85 @@ bool TransferListWidget::loadSettings()
     return header()->restoreState(Preferences::instance()->getTransHeaderState());
 }
 
+void TransferListWidget::selectionChanged(const QItemSelection &selected, const QItemSelection &deselected)
+{
+    QTreeView::selectionChanged(selected, deselected);
+
+    // Row background also covers the area next to the last column, but base class updates only the columns
+    const QRect viewportRect = viewport()->rect();
+    const QRect emptyRect = viewportRect.adjusted((header()->length() - header()->offset()), 0, 0, 0);
+    if (!emptyRect.isEmpty())
+        viewport()->update(QStyle::visualRect(layoutDirection(), viewportRect, emptyRect));
+}
+
+void TransferListWidget::dataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles)
+{
+    if (!roles.isEmpty())
+    {
+        QTreeView::dataChanged(topLeft, bottomRight, roles);
+        return;
+    }
+
+    if (m_paintedTorrents.size() > 200)
+    {
+        // Most of them are scrolled out of the view
+        m_paintedTorrents.clear();
+        viewport()->update();
+    }
+
+    // All the active torrents are updated every time, even when there is nothing new to show.
+    // The window needs less memory while it isn't repainted
+    const auto *delegate = static_cast<const TransferListDelegate *>(itemDelegate());
+    for (int row = topLeft.row(); row <= bottomRight.row(); ++row)
+    {
+        const QModelIndex index = topLeft.siblingAtRow(row);
+        const auto iter = m_paintedTorrents.find(m_listModel->torrentHandle(mapToSource(index)));
+        if (iter == m_paintedTorrents.end())
+            continue;  // current data will be used when it is painted
+
+        size_t hash = qHashMulti(0, delegate->detailsText(index), index.data(Qt::ForegroundRole).value<QColor>().rgba());
+        for (int column = 0; column < TransferListModel::NB_COLUMNS; ++column)
+        {
+            if (!isColumnHidden(column))
+                hash = qHashMulti(hash, index.siblingAtColumn(column).data().toString());
+        }
+
+        if (*iter != hash)
+        {
+            *iter = hash;
+            QTreeView::dataChanged(index, bottomRight.siblingAtRow(row), roles);
+        }
+    }
+}
+
+void TransferListWidget::rowsAboutToBeRemoved(const QModelIndex &parent, const int start, const int end)
+{
+    m_paintedTorrents.clear();
+    QTreeView::rowsAboutToBeRemoved(parent, start, end);
+}
+
+void TransferListWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    m_paintedTorrents.tryEmplace(m_listModel->torrentHandle(mapToSource(index)), 0);
+    QTreeView::drawRow(painter, option, index);
+}
+
+void TransferListWidget::resizeEvent(QResizeEvent *event)
+{
+    QTreeView::resizeEvent(event);
+    fitNameColumn();
+}
+
+void TransferListWidget::fitNameColumn()
+{
+    if (m_fitNameColumn && !isColumnHidden(TransferListModel::TR_NAME))
+    {
+        const int otherColumnsWidth = header()->length() - columnWidth(TransferListModel::TR_NAME);
+        setColumnWidth(TransferListModel::TR_NAME, std::max(MIN_NAME_WIDTH, (viewport()->width() - otherColumnsWidth)));
+        m_fitNameColumn = true;
+    }
+}
+
 void TransferListWidget::dragEnterEvent(QDragEnterEvent *event)
 {
     if (const QMimeData *data = event->mimeData(); data->hasText() || data->hasUrls())
@@ -1466,37 +1607,10 @@ void TransferListWidget::dropEvent(QDropEvent *event)
         }
     }
 
-    // differentiate ".torrent" files/links & magnet links from others
-    QStringList torrentFiles, otherFiles;
-    torrentFiles.reserve(files.size());
-    otherFiles.reserve(files.size());
     for (const QString &file : asConst(files))
     {
         if (Utils::Misc::isTorrentLink(file))
-            torrentFiles << file;
-        else
-            otherFiles << file;
-    }
-
-    // Download torrents
-    if (!torrentFiles.isEmpty())
-    {
-        for (const QString &file : asConst(torrentFiles))
             app()->addTorrentManager()->addTorrent(file);
-
-        return;
-    }
-
-    // Create torrent
-    for (const QString &file : asConst(otherFiles))
-    {
-        auto torrentCreator = new TorrentCreatorDialog(this, Path(file));
-        torrentCreator->setAttribute(Qt::WA_DeleteOnClose);
-        torrentCreator->show();
-
-        // currently only handle the first entry
-        // this is a stub that can be expanded later to create many torrents at once
-        break;
     }
 }
 

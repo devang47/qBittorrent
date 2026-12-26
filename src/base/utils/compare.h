@@ -74,6 +74,12 @@ namespace Utils::Compare
             return m_collator.compare(left, right);
         }
 
+        // Comparing keys gives the same order as comparing strings, it is much faster when a string is compared many times
+        QCollatorSortKey sortKey(const QString &string) const
+        {
+            return m_collator.sortKey(string);
+        }
+
     private:
         QCollator m_collator;
 #endif

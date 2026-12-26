@@ -35,7 +35,7 @@
 #include "base/settingvalue.h"
 #include "gui/filterpatternformat.h"
 
-class QPushButton;
+class QLabel;
 class QTreeView;
 
 class DownloadedPiecesBar;
@@ -90,13 +90,6 @@ public slots:
     void reloadPreferences();
 
 protected slots:
-    void loadUrlSeeds();
-    void askWebSeed();
-    void deleteSelectedUrlSeeds();
-    void copySelectedWebSeedsToClipboard() const;
-    void editWebSeed();
-    void displayWebSeedListMenu();
-    void showPiecesDownloaded(bool show);
     void showPiecesAvailability(bool show);
 
 private slots:
@@ -104,7 +97,11 @@ private slots:
     void updateSavePath(BitTorrent::Torrent *torrent);
 
 private:
-    QPushButton *getButtonFromIndex(int index);
+    void changeEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+
+    void arrangeFacts();
+    void updateColors();
     void showContentFilterContextMenu();
     void setContentFilterPattern();
 
@@ -120,6 +117,9 @@ private:
     PropTabBar *m_tabBar = nullptr;
     LineEdit *m_contentFilterLine = nullptr;
     int m_handleWidth = -1;
+    QList<QLabel *> m_captions;
+    QList<QWidget *> m_facts; // caption, value, caption, value...
+    int m_factColumns = 0;
 
     SettingValue<FilterPatternFormat> m_storeFilterPatternFormat;
 };

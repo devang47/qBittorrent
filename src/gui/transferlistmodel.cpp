@@ -567,6 +567,8 @@ QVariant TransferListModel::data(const QModelIndex &index, const int role) const
         switch (index.column())
         {
         case TR_NAME:
+            // status is shown in the same cell and can be elided too, e.g. long error message
+            return QString(displayValue(torrent, TR_NAME) + u'\n' + displayValue(torrent, TR_STATUS));
         case TR_STATUS:
         case TR_CATEGORY:
         case TR_TAGS:
@@ -577,6 +579,10 @@ QVariant TransferListModel::data(const QModelIndex &index, const int role) const
         case TR_INFOHASH_V2:
             return displayValue(torrent, index.column());
         }
+        break;
+    case Qt::AccessibleDescriptionRole:
+        if (index.column() == TR_NAME)
+            return displayValue(torrent, TR_STATUS);
         break;
     case Qt::TextAlignmentRole:
         switch (index.column())
@@ -764,6 +770,11 @@ void TransferListModel::loadUIThemeResources()
     m_completedIcon = themeManager->getIcon(u"checked-completed"_s, u"completed"_s);
     m_downloadingIcon = themeManager->getIcon(u"downloading"_s);
     m_errorIcon = themeManager->getIcon(u"error"_s);
+#ifdef Q_OS_MACOS
+    // The list draws its own circle around the symbol
+    if (!m_errorIcon.name().isEmpty())
+        m_errorIcon = QIcon::fromTheme(u"exclamationmark"_s);
+#endif
     m_movingIcon = themeManager->getIcon(u"set-location"_s);
     m_stoppedIcon = themeManager->getIcon(u"stopped"_s, u"media-playback-pause"_s);
     m_queuedIcon = themeManager->getIcon(u"queued"_s);

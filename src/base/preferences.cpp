@@ -199,19 +199,6 @@ void Preferences::setUseTorrentStatesColors(const bool value)
     setValue(u"GUI/TransferList/UseTorrentStatesColors"_s, value);
 }
 
-bool Preferences::getProgressBarFollowsTextColor() const
-{
-    return value(u"GUI/TransferList/ProgressBarFollowsTextColor"_s, false);
-}
-
-void Preferences::setProgressBarFollowsTextColor(const bool value)
-{
-    if (value == getProgressBarFollowsTextColor())
-        return;
-
-    setValue(u"GUI/TransferList/ProgressBarFollowsTextColor"_s, value);
-}
-
 bool Preferences::getHideZeroValues() const
 {
     return value(u"Preferences/General/HideZeroValues"_s, false);
@@ -1684,7 +1671,7 @@ void Preferences::setFiltersSidebarVisible(const bool value)
 
 int Preferences::getFiltersSidebarWidth() const
 {
-    return value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 120);
+    return value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 200);
 }
 
 void Preferences::setFiltersSidebarWidth(const int value)
@@ -1994,22 +1981,10 @@ void Preferences::setTransSelFilter(const int index)
     setValue(u"TransferListFilters/selectedFilterIndex"_s, index);
 }
 
-bool Preferences::getHideZeroStatusFilters() const
-{
-    return value<bool>(u"TransferListFilters/HideZeroStatusFilters"_s, false);
-}
-
-void Preferences::setHideZeroStatusFilters(const bool hide)
-{
-    if (hide == getHideZeroStatusFilters())
-        return;
-
-    setValue(u"TransferListFilters/HideZeroStatusFilters"_s, hide);
-}
-
 QByteArray Preferences::getTransHeaderState() const
 {
-    return value<QByteArray>(u"GUI/Qt6/TransferList/HeaderState"_s);
+    // Official releases use "HeaderState", its columns are too narrow for this list
+    return value<QByteArray>(u"GUI/Qt6/TransferList/ColumnsState"_s);
 }
 
 void Preferences::setTransHeaderState(const QByteArray &state)
@@ -2017,7 +1992,7 @@ void Preferences::setTransHeaderState(const QByteArray &state)
     if (state == getTransHeaderState())
         return;
 
-    setValue(u"GUI/Qt6/TransferList/HeaderState"_s, state);
+    setValue(u"GUI/Qt6/TransferList/ColumnsState"_s, state);
 }
 
 bool Preferences::getRegexAsFilteringPatternForTransferList() const

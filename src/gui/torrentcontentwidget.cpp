@@ -94,6 +94,7 @@ TorrentContentWidget::TorrentContentWidget(QWidget *parent)
     m_filterModel = new TorrentContentFilterModel(this);
     m_filterModel->setSourceModel(m_model);
     QTreeView::setModel(m_filterModel);
+    header()->resizeSection(Name, 240);
 
     auto *itemDelegate = new TorrentContentItemDelegate(this);
     setItemDelegate(itemDelegate);

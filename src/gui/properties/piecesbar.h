@@ -76,8 +76,6 @@ protected:
     // mix two colors by light model, ratio <0, 1>
     static QRgb mixTwoColors(QRgb rgb1, QRgb rgb2, float ratio);
 
-    static constexpr int borderWidth = 1;
-
 private:
     void showToolTip(const QHelpEvent*);
     void highlightFile(int imagePos);

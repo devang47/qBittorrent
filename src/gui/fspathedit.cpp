@@ -33,14 +33,14 @@
 #include <stdexcept>
 
 #include <QAction>
-#include <QApplication>
 #include <QCoreApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
-#include <QStyle>
-#include <QToolButton>
+#include <QPushButton>
 
+#include "base/global.h"
 #include "fspathedit_p.h"
+#include "uithememanager.h"
 
 namespace
 {
@@ -80,7 +80,7 @@ private:
     FileSystemPathEdit *q_ptr = nullptr;
     std::unique_ptr<Private::IFileEditorWithCompletion> m_editor;
     QAction *m_browseAction = nullptr;
-    QToolButton *m_browseBtn = nullptr;
+    QPushButton *m_browseBtn = nullptr;
     QString m_fileNameFilter;
     Mode m_mode = FileSystemPathEdit::Mode::FileOpen;
     QString m_dialogCaption;
@@ -91,8 +91,8 @@ FileSystemPathEdit::FileSystemPathEditPrivate::FileSystemPathEditPrivate(
                         FileSystemPathEdit *q, Private::IFileEditorWithCompletion *editor)
     : q_ptr {q}
     , m_editor {editor}
-    , m_browseAction {new QAction(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon), browseButtonFullText.tr(), q)}
-    , m_browseBtn {new QToolButton(q)}
+    , m_browseAction {new QAction(UIThemeManager::instance()->getIcon(u"directory"_s), browseButtonFullText.tr(), q)}
+    , m_browseBtn {new QPushButton(q)}
     , m_fileNameFilter {tr("Any file") + u" (*)"}
     , m_validator {new Private::FileSystemPathValidator(q)}
 {
@@ -100,7 +100,13 @@ FileSystemPathEdit::FileSystemPathEditPrivate::FileSystemPathEditPrivate(
     m_browseAction->setShortcut(Qt::CTRL | Qt::Key_B);
     m_browseAction->setToolTip(browseButtonFullText.tr().remove(u'&'));
 
-    m_browseBtn->setDefaultAction(m_browseAction);
+    m_browseBtn->setAutoDefault(false);
+    m_browseBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    m_browseBtn->setIcon(m_browseAction->icon());
+    m_browseBtn->setToolTip(m_browseAction->toolTip());
+    m_browseBtn->setAccessibleName(m_browseAction->toolTip());
+    m_browseBtn->addAction(m_browseAction); // enables its shortcut
+    QObject::connect(m_browseBtn, &QPushButton::clicked, m_browseAction, &QAction::trigger);
 
     m_validator->setStrictMode(false);
 

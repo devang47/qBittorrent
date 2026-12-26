@@ -36,7 +36,7 @@
 #include "base/global.h"
 #include "gui/autoexpandabledialog.h"
 #include "gui/uithememanager.h"
-#include "gui/utils.h"
+#include "filteritemdelegate.h"
 #include "tagfiltermodel.h"
 #include "tagfilterproxymodel.h"
 
@@ -67,7 +67,7 @@ TagFilterWidget::TagFilterWidget(QWidget *parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setUniformRowHeights(true);
     setHeaderHidden(true);
-    setIconSize(Utils::Gui::smallIconSize());
+    setItemDelegate(new FilterItemDelegate(this));
 #if defined(Q_OS_MACOS)
     setAttribute(Qt::WA_MacShowFocusRect, false);
 #endif
@@ -81,6 +81,7 @@ TagFilterWidget::TagFilterWidget(QWidget *parent)
     connect(this, &TagFilterWidget::customContextMenuRequested, this, &TagFilterWidget::showMenu);
     connect(selectionModel(), &QItemSelectionModel::currentRowChanged, this
             , &TagFilterWidget::onCurrentRowChanged);
+    connect(model(), &QAbstractItemModel::rowsRemoved, this, &TagFilterWidget::callUpdateGeometry);
     connect(model(), &QAbstractItemModel::modelReset, this, &TagFilterWidget::callUpdateGeometry);
 }
 
@@ -141,7 +142,7 @@ QSize TagFilterWidget::sizeHint() const
         // Width should be exactly the width of the content
         sizeHintForColumn(0),
         // Height should be exactly the height of the content
-        static_cast<int>(sizeHintForRow(0) * (model()->rowCount() + 0.5)),
+        (sizeHintForRow(0) * model()->rowCount())
     };
 }
 

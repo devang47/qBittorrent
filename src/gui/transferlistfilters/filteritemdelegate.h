@@ -1,6 +1,5 @@
 /*
  * Bittorrent Client using Qt and libtorrent.
- * Copyright (C) 2013  Mladen Milinkovic <max@smoothware.net>
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -28,29 +27,32 @@
 
 #pragma once
 
-#include <QHash>
-#include <QTextBrowser>
+#include <QStyledItemDelegate>
 
-class QNetworkAccessManager;
-class QNetworkDiskCache;
-class QNetworkReply;
+class QAbstractItemView;
 
-class HtmlBrowser final : public QTextBrowser
+// Draws an item of any sidebar filter: icon, name and torrents count at the opposite edge
+class FilterItemDelegate final : public QStyledItemDelegate
 {
     Q_OBJECT
-    Q_DISABLE_COPY_MOVE(HtmlBrowser)
+    Q_DISABLE_COPY_MOVE(FilterItemDelegate)
 
 public:
-    explicit HtmlBrowser(QWidget* parent = nullptr);
-    ~HtmlBrowser() = default;
+    // Horizontal distance from the edges of the sidebar to the selection background and to the content
+    inline static constexpr int BACKGROUND_MARGIN = 8;
+    inline static constexpr int CONTENT_MARGIN = 16;
 
-    QVariant loadResource(int type, const QUrl &name) override;
+    // `isMain`: selected "All" item is highlighted like any other one. The other filters use a quiet background
+    // for it, so that accent color marks only the filters that really hide something.
+    explicit FilterItemDelegate(QAbstractItemView *view, bool isMain = false);
 
-protected:
-    QNetworkAccessManager *m_netManager = nullptr;
-    QNetworkDiskCache *m_diskCache = nullptr;
-    QHash<QUrl, bool> m_activeRequests;
+    static void paintExpandArrow(QPainter *painter, const QRect &rect, const QStyleOption &option, bool isExpanded);
+    static void paintFocusRing(QPainter *painter, const QRect &rect, const QPalette &palette);
 
-protected slots:
-    void resourceLoaded(QNetworkReply *reply);
+private:
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option, const QModelIndex &index) override;
+
+    bool m_isMain = false;
 };

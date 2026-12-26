@@ -32,11 +32,17 @@
 #include <chrono>
 
 #include <QAction>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QIconEngine>
 #include <QKeyEvent>
+#include <QMenu>
+#include <QPainter>
 #include <QPalette>
 #include <QTimer>
 
 #include "base/global.h"
+#include "uistyle.h"
 #include "uithememanager.h"
 
 using namespace std::chrono_literals;
@@ -44,22 +50,47 @@ using namespace std::chrono_literals;
 namespace
 {
     const std::chrono::milliseconds FILTER_INPUT_DELAY {400};
+
+    // Magnifier with a small arrow, like the one of the native search field that has a menu
+    class SearchMenuIconEngine final : public QIconEngine
+    {
+    public:
+        void paint(QPainter *painter, const QRect &rect, const QIcon::Mode mode, const QIcon::State state) override
+        {
+            const int arrowSize = rect.width() * 6 / 16;
+            const int searchSize = rect.width() - arrowSize + 2;
+            const int top = rect.top() + ((rect.height() - searchSize) / 2);
+            m_searchIcon.paint(painter, {rect.left(), top, searchSize, searchSize}, Qt::AlignCenter, mode, state);
+            m_arrowIcon.paint(painter, {(rect.right() + 1 - arrowSize), (rect.center().y() - (arrowSize / 2) + 1), arrowSize, arrowSize}
+                , Qt::AlignCenter, mode, state);
+        }
+
+        QIconEngine *clone() const override
+        {
+            return new SearchMenuIconEngine(*this);
+        }
+
+    private:
+        QIcon m_searchIcon = UIThemeManager::instance()->getIcon(u"edit-find"_s);
+        QIcon m_arrowIcon = UIThemeManager::instance()->getIcon(u"go-down"_s);
+    };
 }
 
 LineEdit::LineEdit(QWidget *parent)
     : QLineEdit(parent)
     , m_delayedTextChangedTimer {new QTimer(this)}
 {
-    auto *action = new QAction(UIThemeManager::instance()->getIcon(u"edit-find"_s), QString(), this);
-    addAction(action, QLineEdit::LeadingPosition);
+    m_searchAction = addAction(UIThemeManager::instance()->getIcon(u"edit-find"_s), QLineEdit::LeadingPosition);
 
     setClearButtonEnabled(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
 #ifdef Q_OS_MACOS
-    QPalette pal = palette();
-    pal.setBrush(QPalette::Base, Qt::transparent);
-    setPalette(pal);
+    // The rounded background is drawn in `paintEvent()`
+    setFrame(false);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
+    setTextMargins(0, 5, 2, 5);
+    updatePalette();
 #endif
 
     m_delayedTextChangedTimer->setSingleShot(true);
@@ -73,6 +104,13 @@ LineEdit::LineEdit(QWidget *parent)
     });
 }
 
+void LineEdit::setOptionsMenu(QMenu *menu)
+{
+    m_searchAction->setIcon(QIcon(new SearchMenuIconEngine));
+    m_searchAction->setText(tr("Search options"));
+    connect(m_searchAction, &QAction::triggered, menu, [this, menu] { menu->popup(mapToGlobal(QPoint(0, (height() + 4)))); });
+}
+
 void LineEdit::keyPressEvent(QKeyEvent *event)
 {
     if ((event->modifiers() == Qt::NoModifier) && (event->key() == Qt::Key_Escape))
@@ -82,3 +120,34 @@ void LineEdit::keyPressEvent(QKeyEvent *event)
 
     QLineEdit::keyPressEvent(event);
 }
+
+#ifdef Q_OS_MACOS
+void LineEdit::changeEvent(QEvent *event)
+{
+    QLineEdit::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange)
+        updatePalette();
+}
+
+void LineEdit::paintEvent(QPaintEvent *event)
+{
+    {
+        const QPalette palette = QGuiApplication::palette();
+        QPainter painter {this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(UIStyle::field(palette));
+        painter.setPen(hasFocus() ? QPen(palette.color(QPalette::Accent), 2) : QPen(Qt::NoPen));
+        const qreal inset = hasFocus() ? 1 : 0;
+        painter.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), UIStyle::ROW_RADIUS, UIStyle::ROW_RADIUS);
+    }
+    QLineEdit::paintEvent(event);
+}
+
+void LineEdit::updatePalette()
+{
+    QPalette pal = palette();
+    pal.setBrush(QPalette::Base, Qt::transparent);
+    pal.setColor(QPalette::PlaceholderText, UIStyle::secondaryText(QGuiApplication::palette()));
+    setPalette(pal);
+}
+#endif

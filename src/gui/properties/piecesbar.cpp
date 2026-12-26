@@ -34,7 +34,6 @@
 #include <QDebug>
 #include <QHelpEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QToolTip>
 
 #include "base/bittorrent/torrent.h"
@@ -42,6 +41,7 @@
 #include "base/indexrange.h"
 #include "base/path.h"
 #include "base/utils/misc.h"
+#include "gui/uistyle.h"
 #include "gui/uithememanager.h"
 
 namespace
@@ -171,39 +171,56 @@ void PiecesBar::mouseMoveEvent(QMouseEvent *e)
 {
     // if user pointed to a piece which is a part of a single large file,
     // we highlight the space, occupied by this file
-    highlightFile(e->pos().x() - borderWidth);
+    highlightFile(e->pos().x());
     base::mouseMoveEvent(e);
 }
 
 void PiecesBar::paintEvent(QPaintEvent *)
 {
-    QPainter painter(this);
-    QRect imageRect(borderWidth, borderWidth, width() - 2 * borderWidth, height() - 2 * borderWidth);
+    if (!m_image.isNull() && (m_image.width() != width()))
+    {
+        if (const QImage image = renderImage(); !image.isNull())
+            m_image = image;
+    }
+
+    const auto drawBar = [this](QPainter &painter, const QBrush &brush)
+    {
+        const qreal radius = height() / 2.0;
+        painter.setBrush(brush);
+        painter.drawRoundedRect(rect(), radius, radius);
+    };
+
+    QPainter painter {this};
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+
     if (m_image.isNull())
     {
-        painter.setBrush(backgroundColor());
-        painter.drawRect(imageRect);
+        drawBar(painter, backgroundColor());
     }
     else
     {
-        if (m_image.width() != imageRect.width())
-        {
-            if (const QImage image = renderImage(); !image.isNull())
-                m_image = image;
-        }
-        painter.drawImage(imageRect, m_image);
+        // Painting with a brush instead of clipping, since only the former has smooth corners
+        QBrush brush {m_image};
+        brush.setTransform(QTransform::fromScale((static_cast<qreal>(width()) / m_image.width()), height()));
+        drawBar(painter, brush);
     }
 
     if (!m_highlightedRegion.isNull())
     {
-        QRect targetHighlightRect {m_highlightedRegion.adjusted(borderWidth, borderWidth, borderWidth, height() - 2 * borderWidth)};
-        painter.fillRect(targetHighlightRect, highlightedPieceColor());
+        painter.setClipRect(m_highlightedRegion.x(), 0, m_highlightedRegion.width(), height());
+        drawBar(painter, highlightedPieceColor());
+        painter.setClipping(false);
     }
 
-    QPainterPath border;
-    border.addRect(0, 0, width(), height());
-    painter.setPen(borderColor());
-    painter.drawPath(border);
+    // There is a border only if the UI theme asks for it
+    if (const QColor color = borderColor(); color.isValid())
+    {
+        const qreal radius = (height() - 1) / 2.0;
+        painter.setPen(color);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    }
 }
 
 void PiecesBar::redraw()
@@ -218,19 +235,22 @@ void PiecesBar::redraw()
 QColor PiecesBar::backgroundColor() const
 {
     const QColor color = UIThemeManager::instance()->getColor(u"PiecesBar.MissingPiece"_s);
-    return color.isValid() ? color : palette().color(QPalette::Active, QPalette::Base);
+    if (color.isValid())
+        return color;
+
+    const QColor trackColor = UIStyle::track(palette());
+    return mixTwoColors(palette().color(QPalette::Active, QPalette::Base).rgb(), trackColor.rgb(), trackColor.alphaF());
 }
 
 QColor PiecesBar::borderColor() const
 {
-    const QColor color = UIThemeManager::instance()->getColor(u"PiecesBar.Border"_s);
-    return color.isValid() ? color : palette().color(QPalette::Active, QPalette::Dark);
+    return UIThemeManager::instance()->getColor(u"PiecesBar.Border"_s);
 }
 
 QColor PiecesBar::pieceColor() const
 {
     const QColor color = UIThemeManager::instance()->getColor(u"PiecesBar.Piece"_s);
-    return color.isValid() ? color : palette().color(QPalette::Active, QPalette::Highlight);
+    return color.isValid() ? color : UIThemeManager::instance()->getColor(u"TransferList.Downloading"_s);
 }
 
 QColor PiecesBar::highlightedPieceColor() const
@@ -279,7 +299,7 @@ void PiecesBar::showToolTip(const QHelpEvent *e)
     if (showDetailedInformation && m_torrent->hasMetadata())
     {
         const BitTorrent::TorrentInfo torrentInfo = m_torrent->info();
-        const int imagePos = e->pos().x() - borderWidth;
+        const int imagePos = e->pos().x();
         if ((imagePos >= 0) && (imagePos < m_image.width()))
         {
             const PieceIndexToImagePos transform {torrentInfo, m_image};

@@ -58,7 +58,6 @@
 #include "base/tagset.h"
 #include "base/utils/fs.h"
 #include "base/utils/io.h"
-#include "base/utils/sslkey.h"
 #include "base/utils/string.h"
 #include "infohash.h"
 #include "loadtorrentparams.h"
@@ -347,12 +346,10 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
 
     torrentParams.stopCondition = Utils::String::toEnum(
             fromLTString(resumeDataRoot.dict_find_string_value("qBt-stopCondition")), Torrent::StopCondition::None);
-    torrentParams.sslParameters =
-    {
-        .certificate = QSslCertificate(toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_CERTIFICATE))),
-        .privateKey = Utils::SSLKey::load(toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_PRIVATE_KEY))),
-        .dhParams = toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_DH_PARAMS))
-    };
+    torrentParams.sslParameters = SSLParameters::fromPem(
+        toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_CERTIFICATE)),
+        toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_PRIVATE_KEY)),
+        toByteArray(resumeDataRoot.dict_find_string_value(KEY_SSL_DH_PARAMS)));
 
     const lt::bdecode_node tagsNode = resumeDataRoot.dict_find("qBt-tags");
     if (tagsNode.type() == lt::bdecode_node::list_t)
@@ -584,10 +581,10 @@ namespace
         data["qBt-firstLastPiecePriority"] = m_resumeData.firstLastPiecePriority;
         data["qBt-stopCondition"] = Utils::String::fromEnum(m_resumeData.stopCondition).toStdString();
 
-        if (!m_resumeData.sslParameters.certificate.isNull())
-            data[KEY_SSL_CERTIFICATE] = m_resumeData.sslParameters.certificate.toPem().toStdString();
-        if (!m_resumeData.sslParameters.privateKey.isNull())
-            data[KEY_SSL_PRIVATE_KEY] = m_resumeData.sslParameters.privateKey.toPem().toStdString();
+        if (!m_resumeData.sslParameters.certificate.isEmpty())
+            data[KEY_SSL_CERTIFICATE] = m_resumeData.sslParameters.certificate.toStdString();
+        if (!m_resumeData.sslParameters.privateKey.isEmpty())
+            data[KEY_SSL_PRIVATE_KEY] = m_resumeData.sslParameters.privateKey.toStdString();
         if (!m_resumeData.sslParameters.dhParams.isEmpty())
             data[KEY_SSL_DH_PARAMS] = m_resumeData.sslParameters.dhParams.toStdString();
 

@@ -30,6 +30,7 @@
 #include "application.h"
 
 #include <algorithm>
+#include <chrono>
 
 #ifdef DISABLE_GUI
 #include <cstdio>
@@ -46,10 +47,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QDebug>
-#include <QLibraryInfo>
-#include <QLocale>
 #include <QMetaObject>
-#include <QProcess>
 
 #ifndef DISABLE_GUI
 #include <QAbstractButton>
@@ -63,7 +61,12 @@
 #endif // Q_OS_WIN
 #ifdef Q_OS_MACOS
 #include <QAccessible>
+#include <QDeadlineTimer>
 #include <QFileOpenEvent>
+#include <QFontDatabase>
+#include <QThread>
+#include <QThreadPool>
+#include <QTimer>
 #endif // Q_OS_MACOS
 #endif
 
@@ -79,18 +82,11 @@
 #include "base/net/geoipmanager.h"
 #include "base/net/proxyconfigurationmanager.h"
 #include "base/net/reverseresolution.h"
-#include "base/net/smtpclient.h"
 #include "base/preferences.h"
 #include "base/profile.h"
-#include "base/rss/rss_autodownloader.h"
-#include "base/rss/rss_session.h"
-#include "base/search/searchpluginmanager.h"
 #include "base/settingsstorage.h"
-#include "base/torrentfileswatcher.h"
 #include "base/utils/fs.h"
-#include "base/utils/misc.h"
 #include "base/utils/os.h"
-#include "base/utils/string.h"
 #include "base/version.h"
 #include "applicationinstancemanager.h"
 #include "filelogger.h"
@@ -111,9 +107,7 @@
 #endif
 #endif
 
-#ifdef ENABLE_PLUGINS
-#include "base/plugins/pluginsengine.h"
-#endif
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -327,6 +321,11 @@ Application::Application(int &argc, char **argv)
     QPixmapCache::setCacheLimit(PIXMAP_CACHE_SIZE);
 #endif
 
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    // The first drawn text makes Qt load the list of all fonts, so do it while the main thread is busy with other things
+    QThreadPool::globalInstance()->start([] { QFontDatabase::families(); });
+#endif
+
     m_launchTimeSecsSinceEpoch = QDateTime::currentSecsSinceEpoch();
 
     Logger::initInstance();
@@ -354,8 +353,6 @@ Application::Application(int &argc, char **argv)
             throw RuntimeError(u"Failed migration of old settings"_s); // Not translatable. Translation isn't configured yet.
         handleChangedDefaults(DefaultPreferencesMode::Legacy);
     }
-
-    initializeTranslation();
 
     connect(this, &QCoreApplication::aboutToQuit, this, &Application::cleanup);
     connect(m_instanceManager, &ApplicationInstanceManager::messageReceived, this, &Application::processMessage);
@@ -586,219 +583,13 @@ void Application::processMessage(const QString &message)
         m_paramsQueue.append(params);
 }
 
-void Application::runExternalProgram(const QString &programTemplate, const BitTorrent::Torrent *torrent) const
-{
-    // Cannot give users shell environment by default, as doing so could
-    // enable command injection via torrent name and other arguments
-    // (especially when some automated download mechanism has been setup).
-    // See: https://github.com/qbittorrent/qBittorrent/issues/10925
-
-    const auto replaceVariables = [torrent](QString str) -> QString
-    {
-        for (qsizetype i = (str.length() - 2); i >= 0; --i)
-        {
-            if (str[i] != u'%')
-                continue;
-
-            const ushort specifier = str[i + 1].unicode();
-            switch (specifier)
-            {
-            case u'C':
-                str.replace(i, 2, QString::number(torrent->filesCount()));
-                break;
-            case u'D':
-                str.replace(i, 2, torrent->savePath().toString());
-                break;
-            case u'F':
-                str.replace(i, 2, torrent->contentPath().toString());
-                break;
-            case u'G':
-                str.replace(i, 2, Utils::String::joinIntoString(torrent->tags(), u","_s));
-                break;
-            case u'I':
-                str.replace(i, 2, (torrent->infoHash().v1().isValid() ? torrent->infoHash().v1().toString() : u"-"_s));
-                break;
-            case u'J':
-                str.replace(i, 2, (torrent->infoHash().v2().isValid() ? torrent->infoHash().v2().toString() : u"-"_s));
-                break;
-            case u'K':
-                str.replace(i, 2, torrent->id().toString());
-                break;
-            case u'L':
-                str.replace(i, 2, torrent->category());
-                break;
-            case u'M':
-                str.replace(i, 2, torrent->comment());
-                break;
-            case u'N':
-                str.replace(i, 2, torrent->name());
-                break;
-            case u'R':
-                str.replace(i, 2, torrent->rootPath().toString());
-                break;
-            case u'T':
-                str.replace(i, 2, torrent->currentTracker());
-                break;
-            case u'Z':
-                str.replace(i, 2, QString::number(torrent->totalSize()));
-                break;
-            default:
-                // do nothing
-                break;
-            }
-
-            // decrement `i` to avoid unwanted replacement, example pattern: "%%N"
-            --i;
-        }
-
-        return str;
-    };
-
-    const QString logMsg = tr("Running external program. Torrent: \"%1\". Command: `%2`");
-    const QString logMsgError = tr("Failed to run external program. Torrent: \"%1\". Command: `%2`");
-
-    // The processing sequence is different for Windows and other OS, this is intentional
-#if defined(Q_OS_WIN)
-    const QString program = replaceVariables(programTemplate);
-    const std::wstring programWStr = program.toStdWString();
-
-    // Need to split arguments manually because QProcess::startDetached(QString)
-    // will strip off empty parameters.
-    // E.g. `python.exe "1" "" "3"` will become `python.exe "1" "3"`
-    int argCount = 0;
-    std::unique_ptr<LPWSTR[], decltype(&::LocalFree)> args {::CommandLineToArgvW(programWStr.c_str(), &argCount), ::LocalFree};
-
-    if (argCount <= 0)
-        return;
-
-    QStringList argList;
-    for (int i = 1; i < argCount; ++i)
-        argList += QString::fromWCharArray(args[i]);
-
-    QProcess proc;
-    proc.setProgram(QString::fromWCharArray(args[0]));
-    proc.setArguments(argList);
-    proc.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args)
-    {
-        if (Preferences::instance()->isAutoRunConsoleEnabled())
-        {
-            args->flags |= CREATE_NEW_CONSOLE;
-            args->flags &= ~(CREATE_NO_WINDOW | DETACHED_PROCESS);
-        }
-        else
-        {
-            args->flags |= CREATE_NO_WINDOW;
-            args->flags &= ~(CREATE_NEW_CONSOLE | DETACHED_PROCESS);
-        }
-        args->inheritHandles = false;
-        args->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
-        ::CloseHandle(args->startupInfo->hStdInput);
-        ::CloseHandle(args->startupInfo->hStdOutput);
-        ::CloseHandle(args->startupInfo->hStdError);
-        args->startupInfo->hStdInput = nullptr;
-        args->startupInfo->hStdOutput = nullptr;
-        args->startupInfo->hStdError = nullptr;
-    });
-
-    if (proc.startDetached())
-        LogMsg(logMsg.arg(torrent->name(), program));
-    else
-        LogMsg(logMsgError.arg(torrent->name(), program));
-#else // Q_OS_WIN
-    QStringList args = Utils::String::splitCommand(programTemplate);
-
-    if (args.isEmpty())
-        return;
-
-    for (QString &arg : args)
-    {
-        // strip redundant quotes
-        if (arg.startsWith(u'"') && arg.endsWith(u'"'))
-        {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-            arg.slice(1, (arg.size() - 2));
-#else
-            arg.removeLast().removeFirst();
-#endif
-        }
-
-        arg = replaceVariables(arg);
-    }
-
-    const QString command = args.takeFirst();
-    QProcess proc;
-    proc.setProgram(command);
-    proc.setArguments(args);
-    proc.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
-
-    if (proc.startDetached())
-    {
-        // show intended command in log
-        LogMsg(logMsg.arg(torrent->name(), replaceVariables(programTemplate)));
-    }
-    else
-    {
-        // show intended command in log
-        LogMsg(logMsgError.arg(torrent->name(), replaceVariables(programTemplate)));
-    }
-#endif
-}
-
-void Application::sendNotificationEmail(const BitTorrent::Torrent *torrent)
-{
-    // Prepare mail content
-    const QString content = tr("Torrent name: %1").arg(torrent->name()) + u'\n'
-        + tr("Torrent size: %1").arg(Utils::Misc::friendlyUnit(torrent->wantedSize())) + u'\n'
-        + tr("Save path: %1").arg(torrent->savePath().toString()) + u"\n\n"
-        + tr("The torrent was downloaded in %1.", "The torrent was downloaded in 1 hour and 20 seconds")
-            .arg(Utils::Misc::userFriendlyDuration(torrent->activeTime())) + u"\n\n\n"
-        + tr("Thank you for using qBittorrent.") + u'\n';
-
-    // Send the notification email
-    const Preferences *pref = Preferences::instance();
-    Net::SMTPClient::sendMail(pref->getMailNotificationSender(), pref->getMailNotificationEmail()
-            , tr("Torrent \"%1\" has finished downloading").arg(torrent->name()), content, this);
-}
-
 void Application::sendTestEmail()
 {
-    const Preferences *pref = Preferences::instance();
-    if (pref->isMailNotificationEnabled())
-    {
-        // Prepare mail content
-        const QString content = tr("This is a test email.") + u'\n'
-            + tr("Thank you for using qBittorrent.") + u'\n';
-
-        // Send the notification email
-        Net::SMTPClient::sendMail(pref->getMailNotificationSender(), pref->getMailNotificationEmail()
-            , tr("Test email"), content, this);
-    }
+    // E-mail notifications are not supported
 }
 
-void Application::torrentAdded(const BitTorrent::Torrent *torrent) const
+void Application::torrentFinished([[maybe_unused]] const BitTorrent::Torrent *torrent)
 {
-    const Preferences *pref = Preferences::instance();
-
-    // AutoRun program
-    if (pref->isAutoRunOnTorrentAddedEnabled())
-        runExternalProgram(pref->getAutoRunOnTorrentAddedProgram().trimmed(), torrent);
-}
-
-void Application::torrentFinished(const BitTorrent::Torrent *torrent)
-{
-    const Preferences *pref = Preferences::instance();
-
-    // AutoRun program
-    if (pref->isAutoRunOnTorrentFinishedEnabled())
-        runExternalProgram(pref->getAutoRunOnTorrentFinishedProgram().trimmed(), torrent);
-
-    // Mail notification
-    if (pref->isMailNotificationEnabled())
-    {
-        LogMsg(tr("Torrent: %1, sending mail notification").arg(torrent->name()));
-        sendNotificationEmail(torrent);
-    }
-
 #ifndef DISABLE_GUI
     if (Preferences::instance()->isRecursiveDownloadEnabled())
     {
@@ -942,7 +733,7 @@ int Application::exec()
 
     const bool isHidden = m_desktopIntegration->isActive() && (startUpWindowState() == WindowState::Hidden);
 #else
-    const bool isHidden = false;
+    const bool isHidden = true; // the dialog is created below, only if it is needed
 #endif
 
     if (!isHidden)
@@ -956,26 +747,31 @@ int Application::exec()
     else
     {
         connect(m_desktopIntegration, &DesktopIntegration::activationRequested, this, &Application::createStartupProgressDialog);
+#ifdef Q_OS_MACOS
+        // Creating the dialog delays the main window, so don't do it when there are not many torrents to restore
+        QTimer::singleShot(1s, this, [this]
+        {
+            if (m_window || m_startupProgressDialog)
+                return;
+
+            createStartupProgressDialog();
+            if (startUpWindowState() == WindowState::Normal)
+                m_startupProgressDialog->show();
+            else
+                m_startupProgressDialog->showMinimized();
+        });
+#endif
     }
 #endif
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::restored, this, [this]
     {
-        connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentAdded, this, &Application::torrentAdded);
         connect(BitTorrent::Session::instance(), &BitTorrent::Session::torrentFinished, this, &Application::torrentFinished);
         connect(BitTorrent::Session::instance(), &BitTorrent::Session::allTorrentsFinished, this, &Application::allTorrentsFinished, Qt::QueuedConnection);
 
         m_addTorrentManager = new AddTorrentManagerImpl(this, BitTorrent::Session::instance(), this);
 
-#ifdef ENABLE_PLUGINS
-        PluginsEngine::initInstance();
-#endif
-
         Net::GeoIPManager::initInstance();
         Net::ReverseResolution::initInstance();
-        TorrentFilesWatcher::initInstance();
-
-        new RSS::Session; // create RSS::Session singleton
-        new RSS::AutoDownloader(this); // create RSS::AutoDownloader singleton
 
 #ifndef DISABLE_GUI
         const auto *btSession = BitTorrent::Session::instance();
@@ -1010,7 +806,8 @@ int Application::exec()
                 : (m_startupProgressDialog->windowState() & Qt::WindowMinimized) ? WindowState::Minimized
                         : WindowState::Normal;
 #else
-        const WindowState windowState = (m_startupProgressDialog->windowState() & Qt::WindowMinimized)
+        const bool isMinimized = m_startupProgressDialog ? m_startupProgressDialog->isMinimized() : (startUpWindowState() != WindowState::Normal);
+        const WindowState windowState = isMinimized
                 ? WindowState::Minimized : WindowState::Normal;
 #endif
         m_window = new MainWindow(this, windowState, instanceName());
@@ -1072,6 +869,21 @@ int Application::exec()
     const QBtCommandLineParameters params = commandLineArgs();
     if (!params.torrentSources.isEmpty())
         m_paramsQueue.append(params);
+
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    // The event loop starts with finishing the launch of the application, which takes a while.
+    // A few torrents are restored in no time so show the main window before that.
+    const QDeadlineTimer deadline {200ms};
+    while (!m_isCleanupRun && !BitTorrent::Session::instance()->isRestored() && !deadline.hasExpired())
+    {
+        QCoreApplication::sendPostedEvents();
+        QThread::usleep(200);
+    }
+
+    // a request to quit was already handled in the loop above
+    if (m_isCleanupRun)
+        return EXIT_SUCCESS;
+#endif
 
     return BaseApplication::exec();
 }
@@ -1209,28 +1021,6 @@ bool Application::event(QEvent *ev)
 }
 #endif // Q_OS_MACOS
 #endif // DISABLE_GUI
-
-void Application::initializeTranslation()
-{
-    QCoreApplication::installTranslator(&m_qtTranslator);
-    QCoreApplication::installTranslator(&m_translator);
-
-    const auto *pref = Preferences::instance();
-    const QString localeStr = pref->getLocale();
-
-    loadTranslation(localeStr);
-#ifndef DISABLE_GUI
-    if (localeStr.startsWith(u"ar") || localeStr.startsWith(u"he"))
-    {
-        qDebug("Right to Left mode");
-        setLayoutDirection(Qt::RightToLeft);
-    }
-    else
-    {
-        setLayoutDirection(Qt::LeftToRight);
-    }
-#endif
-}
 
 #if (!defined(DISABLE_GUI) && defined(Q_OS_WIN))
 void Application::shutdownCleanup([[maybe_unused]] QSessionManager &manager)
@@ -1394,36 +1184,10 @@ void Application::adjustThreadPriority() const
 }
 #endif
 
-bool Application::loadTranslation(const QString &locale)
+bool Application::loadTranslation([[maybe_unused]] const QString &locale)
 {
-    // Load Qt translation
-    const QString trPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
-    if (m_qtTranslator.load((u"qtbase_" + locale), trPath) || m_qtTranslator.load((u"qt_" + locale), trPath))
-    {
-        LogMsg(tr("Load Qt translation successful. Locale: %1.").arg(locale));
-    }
-    else
-    {
-        if (QLocale(locale).language() != QLocale::English)
-        {
-            LogMsg(tr("Load Qt translation failed. Temporarily falling back to English. Locale not found: %1.")
-                .arg(locale), Log::WARNING);
-        }
-    }
-
-    // Load qbt translation
-    const bool success = m_translator.load(u":/lang/qbittorrent_" + locale);
-    if (success)
-    {
-        LogMsg(tr("Load qBittorrent translation successful. Locale: %1.").arg(locale));
-    }
-    else
-    {
-        LogMsg(tr("Load qBittorrent translation failed. Temporarily falling back to English. Locale not found: %1.")
-            .arg(locale), Log::WARNING);
-    }
-
-    return success;
+    // The source strings (US English) are always used
+    return false;
 }
 
 qint64 Application::launchTimeSecsSinceEpoch() const
@@ -1491,14 +1255,6 @@ void Application::cleanup()
     delete m_webui;
 #endif
 
-#ifdef ENABLE_PLUGINS
-    PluginsEngine::freeInstance();
-#endif
-
-    delete RSS::AutoDownloader::instance();
-    delete RSS::Session::instance();
-
-    TorrentFilesWatcher::freeInstance();
 #ifdef DISABLE_GUI
     delete m_addTorrentManager;
 #endif
@@ -1509,7 +1265,6 @@ void Application::cleanup()
     Net::ProxyConfigurationManager::freeInstance();
     Preferences::freeInstance();
     SettingsStorage::freeInstance();
-    SearchPluginManager::freeInstance();
     Utils::Fs::removeDirRecursively(Utils::Fs::tempPath());
 
     LogMsg(tr("qBittorrent is now ready to exit"));

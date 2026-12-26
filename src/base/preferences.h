@@ -103,8 +103,6 @@ public:
     void setAlternatingRowColors(bool b);
     bool useTorrentStatesColors() const;
     void setUseTorrentStatesColors(bool value);
-    bool getProgressBarFollowsTextColor() const;
-    void setProgressBarFollowsTextColor(bool value);
     bool getHideZeroValues() const;
     void setHideZeroValues(bool b);
     int getHideZeroComboValues() const;
@@ -405,8 +403,6 @@ public:
     void setUseSeparateTrackerStatusFilter(bool value);
     int getTransSelFilter() const;
     void setTransSelFilter(int index);
-    bool getHideZeroStatusFilters() const;
-    void setHideZeroStatusFilters(bool hide);
     QByteArray getTransHeaderState() const;
     void setTransHeaderState(const QByteArray &state);
     bool getRegexAsFilteringPatternForTransferList() const;

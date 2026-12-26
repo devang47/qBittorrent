@@ -30,7 +30,7 @@
 #include "basefilterwidget.h"
 
 #include "base/bittorrent/session.h"
-#include "gui/utils.h"
+#include "filteritemdelegate.h"
 
 constexpr int ALL_ROW = 0;
 
@@ -45,7 +45,7 @@ BaseFilterWidget::BaseFilterWidget(QWidget *parent, TransferListWidget *transfer
     setUniformItemSizes(true);
     setSpacing(0);
 
-    setIconSize(Utils::Gui::smallIconSize());
+    setItemDelegate(new FilterItemDelegate(this));
 
 #if defined(Q_OS_MACOS)
     setAttribute(Qt::WA_MacShowFocusRect, false);
@@ -63,11 +63,18 @@ BaseFilterWidget::BaseFilterWidget(QWidget *parent, TransferListWidget *transfer
 
 QSize BaseFilterWidget::sizeHint() const
 {
+    int numVisibleItems = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        if (!item(i)->isHidden())
+            ++numVisibleItems;
+    }
+
     return {
         // Width should be exactly the width of the content
         sizeHintForColumn(0),
         // Height should be exactly the height of the content
-        static_cast<int>((sizeHintForRow(0) + 2 * spacing()) * (count() + 0.5))};
+        ((sizeHintForRow(0) + (2 * spacing())) * numVisibleItems)};
 }
 
 QSize BaseFilterWidget::minimumSizeHint() const
@@ -89,4 +96,23 @@ void BaseFilterWidget::toggleFilter(const bool checked)
         applyFilter(currentRow());
     else
         applyFilter(ALL_ROW);
+}
+
+void BaseFilterWidget::setRowVisible(const int row, const bool visible)
+{
+    if (item(row)->isHidden() == !visible)
+        return;
+    if (!visible && (currentRow() == row))
+        return;
+
+    item(row)->setHidden(!visible);
+    // Keyboard navigation and search skip only the disabled rows
+    item(row)->setFlags(visible ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+    updateGeometry();
+}
+
+QModelIndex BaseFilterWidget::moveCursor(const CursorAction cursorAction, const Qt::KeyboardModifiers modifiers)
+{
+    // All rows are in the viewport and `MovePageDown` skips the hidden ones, unlike `MoveEnd`
+    return QListWidget::moveCursor(((cursorAction == MoveEnd) ? MovePageDown : cursorAction), modifiers);
 }

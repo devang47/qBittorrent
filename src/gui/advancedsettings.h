@@ -28,7 +28,6 @@
 
 #pragma once
 
-#include <libtorrent/config.hpp>
 #include <libtorrent/version.hpp>
 
 #include <QtSystemDetection>
@@ -38,7 +37,6 @@
 #include <QSpinBox>
 #include <QTableWidget>
 
-#include "fspathedit.h"
 #include "guiapplicationcomponent.h"
 
 class AdvancedSettings final : public GUIApplicationComponent<QTableWidget>
@@ -87,7 +85,6 @@ private:
     QComboBox m_comboBoxInterface, m_comboBoxInterfaceAddress, m_comboBoxDiskIOReadMode, m_comboBoxDiskIOWriteMode, m_comboBoxUtpMixedMode, m_comboBoxChokingAlgorithm,
               m_comboBoxSeedChokingAlgorithm, m_comboBoxResumeDataStorage, m_comboBoxTorrentContentRemoveOption;
     QLineEdit m_lineEditAppInstanceName, m_lineEditAnnounceIP, m_lineEditDHTBootstrapNodes, m_lineEditWebTorrentSTUNServer;
-    FileSystemPathLineEdit m_pythonExecutablePath;
 
 #ifndef QBT_USES_LIBTORRENT2
     QSpinBox m_spinBoxCache, m_spinBoxCacheTTL;
@@ -99,13 +96,6 @@ private:
 
 #if defined(QBT_USES_LIBTORRENT2) && !defined(Q_OS_LINUX) && !defined(Q_OS_MACOS)
     QSpinBox m_spinBoxMemoryWorkingSetLimit;
-#endif
-
-#if defined(QBT_USES_LIBTORRENT2) && TORRENT_USE_I2P
-    QSpinBox m_spinBoxI2PInboundQuantity, m_spinBoxI2POutboundQuantity, m_spinBoxI2PInboundLength, m_spinBoxI2POutboundLength;
-#if LIBTORRENT_VERSION_NUM >= 20012
-    QSpinBox m_spinBoxI2PInboundLengthVariance, m_spinBoxI2POutboundLengthVariance;
-#endif // LIBTORRENT_VERSION_NUM >= 20012
 #endif
 
     // OS dependent settings

@@ -32,7 +32,6 @@
 #include <QJsonObject>
 #include <QJsonValue>
 
-#include "base/utils/sslkey.h"
 #include "base/utils/string.h"
 
 const QString PARAM_CATEGORY = u"category"_s;
@@ -138,12 +137,10 @@ BitTorrent::AddTorrentParams BitTorrent::parseAddTorrentParams(const QJsonObject
             .mode = getEnum<ShareLimitsMode>(jsonObj, PARAM_SHARELIMITSMODE, ShareLimitsMode::Default),
             .action = getEnum<ShareLimitAction>(jsonObj, PARAM_SHARELIMITACTION, ShareLimitAction::Default)
         },
-        .sslParameters =
-        {
-            .certificate = QSslCertificate(jsonObj.value(PARAM_SSL_CERTIFICATE).toString().toLatin1()),
-            .privateKey = Utils::SSLKey::load(jsonObj.value(PARAM_SSL_PRIVATEKEY).toString().toLatin1()),
-            .dhParams = jsonObj.value(PARAM_SSL_DHPARAMS).toString().toLatin1()
-        }
+        .sslParameters = SSLParameters::fromPem(
+            jsonObj.value(PARAM_SSL_CERTIFICATE).toString().toLatin1(),
+            jsonObj.value(PARAM_SSL_PRIVATEKEY).toString().toLatin1(),
+            jsonObj.value(PARAM_SSL_DHPARAMS).toString().toLatin1())
     };
     return params;
 }
@@ -166,8 +163,8 @@ QJsonObject BitTorrent::serializeAddTorrentParams(const AddTorrentParams &params
         {PARAM_INACTIVESEEDINGTIMELIMIT, params.shareLimits.inactiveSeedingTimeLimit},
         {PARAM_SHARELIMITACTION, Utils::String::fromEnum(params.shareLimits.action)},
         {PARAM_SHARELIMITSMODE, Utils::String::fromEnum(params.shareLimits.mode)},
-        {PARAM_SSL_CERTIFICATE, QString::fromLatin1(params.sslParameters.certificate.toPem())},
-        {PARAM_SSL_PRIVATEKEY, QString::fromLatin1(params.sslParameters.privateKey.toPem())},
+        {PARAM_SSL_CERTIFICATE, QString::fromLatin1(params.sslParameters.certificate)},
+        {PARAM_SSL_PRIVATEKEY, QString::fromLatin1(params.sslParameters.privateKey)},
         {PARAM_SSL_DHPARAMS, QString::fromLatin1(params.sslParameters.dhParams)}
     };
 

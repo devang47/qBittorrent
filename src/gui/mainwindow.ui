@@ -16,15 +16,18 @@
   <widget class="QWidget" name="centralWidget">
    <layout class="QVBoxLayout" name="centralWidgetLayout">
     <property name="leftMargin">
-     <number>7</number>
+     <number>0</number>
     </property>
     <property name="topMargin">
-     <number>3</number>
+     <number>0</number>
     </property>
     <property name="rightMargin">
-     <number>5</number>
+     <number>0</number>
     </property>
     <property name="bottomMargin">
+     <number>0</number>
+    </property>
+    <property name="spacing">
      <number>0</number>
     </property>
    </layout>
@@ -54,16 +57,6 @@
     <addaction name="actionPauseSession"/>
     <addaction name="actionResumeSession"/>
    </widget>
-   <widget class="QMenu" name="menuHelp">
-    <property name="title">
-     <string>&amp;Help</string>
-    </property>
-    <addaction name="actionDocumentation"/>
-    <addaction name="actionCheckForUpdates"/>
-    <addaction name="separator"/>
-    <addaction name="actionDonateMoney"/>
-    <addaction name="actionAbout"/>
-   </widget>
    <widget class="QMenu" name="menuOptions">
     <property name="title">
      <string>&amp;Tools</string>
@@ -79,12 +72,9 @@
      <addaction name="actionAutoReboot"/>
      <addaction name="actionAutoShutdown"/>
     </widget>
-    <addaction name="actionCreateTorrent"/>
-    <addaction name="separator"/>
-    <addaction name="actionManageCookies"/>
     <addaction name="actionOptions"/>
-    <addaction name="separator"/>
     <addaction name="menuAutoShutdownOnDownloadsCompletion"/>
+    <addaction name="actionAbout"/>
    </widget>
    <widget class="QMenu" name="menuFile">
     <property name="title">
@@ -92,52 +82,25 @@
     </property>
     <addaction name="actionOpen"/>
     <addaction name="actionDownloadFromURL"/>
-    <addaction name="actionCloseWindow"/>
     <addaction name="separator"/>
+    <addaction name="actionCloseWindow"/>
     <addaction name="actionExit"/>
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
      <string>&amp;View</string>
     </property>
-    <widget class="QMenu" name="menuLog">
-     <property name="title">
-      <string>&amp;Log</string>
-     </property>
-     <addaction name="actionExecutionLogs"/>
-     <addaction name="separator"/>
-     <addaction name="actionNormalMessages"/>
-     <addaction name="actionInformationMessages"/>
-     <addaction name="actionWarningMessages"/>
-     <addaction name="actionCriticalMessages"/>
-    </widget>
-    <addaction name="separator"/>
     <addaction name="actionTopToolBar"/>
     <addaction name="actionShowStatusbar"/>
     <addaction name="actionShowFiltersSidebar"/>
     <addaction name="actionSpeedInTitleBar"/>
     <addaction name="separator"/>
-    <addaction name="actionSearchWidget"/>
-    <addaction name="actionRSSReader"/>
-    <addaction name="menuLog"/>
-    <addaction name="separator"/>
     <addaction name="actionStatistics"/>
-    <addaction name="separator"/>
-    <addaction name="actionLock"/>
-   </widget>
-   <widget class="QMenu" name="menuPlugins">
-    <property name="title">
-     <string>&amp;Plugins</string>
-    </property>
-    <addaction name="actionManagePlugins"/>
-    <addaction name="separator"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
    <addaction name="menuView"/>
    <addaction name="menuOptions"/>
-   <addaction name="menuPlugins"/>
-   <addaction name="menuHelp"/>
   </widget>
   <widget class="QToolBar" name="toolBar">
    <property name="movable">
@@ -148,6 +111,12 @@
    </property>
    <property name="toolButtonStyle">
     <enum>Qt::ToolButtonStyle::ToolButtonFollowStyle</enum>
+   </property>
+   <property name="iconSize">
+    <size>
+     <width>17</width>
+     <height>17</height>
+    </size>
    </property>
    <property name="floatable">
     <bool>false</bool>
@@ -165,15 +134,6 @@
    <addaction name="actionStart"/>
    <addaction name="actionStop"/>
    <addaction name="actionOpenDestinationFolder"/>
-   <addaction name="actionTopQueuePos"/>
-   <addaction name="actionIncreaseQueuePos"/>
-   <addaction name="actionDecreaseQueuePos"/>
-   <addaction name="actionBottomQueuePos"/>
-   <addaction name="separator"/>
-   <addaction name="actionCreateTorrent"/>
-   <addaction name="separator"/>
-   <addaction name="actionOptions"/>
-   <addaction name="actionLock"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
   <action name="actionOpen">
@@ -230,16 +190,6 @@
    </property>
    <property name="iconText">
     <string>Open URL</string>
-   </property>
-  </action>
-  <action name="actionCreateTorrent">
-   <property name="text">
-    <string>Torrent &amp;Creator</string>
-   </property>
-  </action>
-  <action name="actionDocumentation">
-   <property name="text">
-    <string>&amp;Documentation</string>
    </property>
   </action>
   <action name="actionSetGlobalSpeedLimits">
@@ -340,41 +290,6 @@
     <string>Show Transfer Speed in Title Bar</string>
    </property>
   </action>
-  <action name="actionRSSReader">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>&amp;RSS Reader</string>
-   </property>
-  </action>
-  <action name="actionSearchWidget">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Search &amp;Engine</string>
-   </property>
-  </action>
-  <action name="actionLock">
-   <property name="text">
-    <string>L&amp;ock qBittorrent</string>
-   </property>
-   <property name="iconText">
-    <string>Lock</string>
-   </property>
-   <property name="shortcut">
-    <string notr="true">Ctrl+L</string>
-   </property>
-  </action>
-  <action name="actionDonateMoney">
-   <property name="text">
-    <string>Do&amp;nate!</string>
-   </property>
-   <property name="toolTip">
-    <string>If you like qBittorrent, please donate!</string>
-   </property>
-  </action>
   <action name="actionAutoExit">
    <property name="checkable">
     <bool>true</bool>
@@ -438,62 +353,6 @@
     <string>&amp;Statistics</string>
    </property>
   </action>
-  <action name="actionCheckForUpdates">
-   <property name="text">
-    <string>Check for Updates</string>
-   </property>
-   <property name="toolTip">
-    <string>Check for Program Updates</string>
-   </property>
-  </action>
-  <action name="actionManageCookies">
-   <property name="text">
-    <string>Manage Cookies...</string>
-   </property>
-   <property name="toolTip">
-    <string>Manage stored network cookies</string>
-   </property>
-  </action>
-  <action name="actionExecutionLogs">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Show</string>
-   </property>
-  </action>
-  <action name="actionNormalMessages">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Normal Messages</string>
-   </property>
-  </action>
-  <action name="actionInformationMessages">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Information Messages</string>
-   </property>
-  </action>
-  <action name="actionWarningMessages">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Warning Messages</string>
-   </property>
-  </action>
-  <action name="actionCriticalMessages">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="text">
-    <string>Critical Messages</string>
-   </property>
-  </action>
   <action name="actionCloseWindow">
    <property name="text">
     <string>Close Window</string>
@@ -505,14 +364,6 @@
    </property>
    <property name="iconText">
     <string>Open Folder</string>
-   </property>
-  </action>
-  <action name="actionManagePlugins">
-   <property name="text">
-    <string>Manage Plugins...</string>
-   </property>
-   <property name="toolTip">
-    <string>Manage installed plugins</string>
    </property>
   </action>
  </widget>

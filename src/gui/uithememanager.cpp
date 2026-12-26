@@ -51,12 +51,104 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace
 {
-    bool isDarkTheme()
+#ifdef Q_OS_MACOS
+    // Icons that have no entry here (e.g. the application logo) use the bundled SVG files
+    QString sfSymbolName(const QString &iconId)
     {
-        const QPalette palette = qApp->palette();
-        const QColor &color = palette.color(QPalette::Active, QPalette::Base);
-        return (color.lightness() < 127);
+        static const QHash<QString, QString> symbols
+        {
+            {u"application-exit"_s, u"power"_s},
+            {u"application-rss"_s, u"dot.radiowaves.up.forward"_s},
+            {u"application-url"_s, u"globe"_s},
+            {u"browser-cookies"_s, u"network.badge.shield.half.filled"_s},
+            {u"chart-line"_s, u"chart.xyaxis.line"_s},
+            {u"checked-completed"_s, u"checkmark"_s},
+            {u"configure"_s, u"gearshape"_s},
+            {u"connected"_s, u"network"_s},
+            {u"dialog-warning"_s, u"exclamationmark.triangle"_s},
+            {u"directory"_s, u"folder"_s},
+            {u"disconnected"_s, u"network.slash"_s},
+            {u"download"_s, u"arrow.down"_s},
+            {u"downloading"_s, u"arrow.down"_s},
+            {u"edit-clear"_s, u"xmark.circle"_s},
+            {u"edit-copy"_s, u"doc.on.doc"_s},
+            {u"edit-find"_s, u"magnifyingglass"_s},
+            {u"edit-rename"_s, u"pencil"_s},
+            {u"error"_s, u"exclamationmark.circle"_s},
+            {u"fileicon"_s, u"doc"_s},
+            {u"filter-active"_s, u"bolt"_s},
+            {u"filter-all"_s, u"list.bullet"_s},
+            {u"filter-inactive"_s, u"moon"_s},
+            {u"filter-stalled"_s, u"clock"_s},
+            {u"firewalled"_s, u"flame"_s},
+            {u"folder-documents"_s, u"folder"_s},
+            {u"folder-new"_s, u"folder.badge.plus"_s},
+            {u"folder-remote"_s, u"externaldrive.connected.to.line.below"_s},
+            {u"force-recheck"_s, u"checkmark.arrow.trianglehead.counterclockwise"_s},
+            {u"go-bottom"_s, u"arrow.down.to.line"_s},
+            {u"go-down"_s, u"chevron.down"_s},
+            {u"go-top"_s, u"arrow.up.to.line"_s},
+            {u"go-up"_s, u"chevron.up"_s},
+            {u"hash"_s, u"number"_s},
+            {u"help-about"_s, u"info.circle"_s},
+            {u"help-contents"_s, u"questionmark.circle"_s},
+            {u"insert-link"_s, u"link"_s},
+            {u"ip-blocked"_s, u"nosign"_s},
+            {u"list-add"_s, u"plus"_s},
+            {u"list-remove"_s, u"trash"_s},
+            {u"loading"_s, u"hourglass"_s},
+            {u"mail-inbox"_s, u"tray"_s},
+            {u"name"_s, u"textformat"_s},
+            {u"network-connect"_s, u"network"_s},
+            {u"network-server"_s, u"server.rack"_s},
+            {u"object-locked"_s, u"lock"_s},
+            {u"pause-session"_s, u"pause.circle"_s},
+            {u"paused"_s, u"pause"_s},
+            {u"peers"_s, u"person.2"_s},
+            {u"peers-add"_s, u"person.badge.plus"_s},
+            {u"peers-remove"_s, u"person.badge.minus"_s},
+            {u"plugins"_s, u"puzzlepiece.extension"_s},
+            {u"preferences-advanced"_s, u"wrench.and.screwdriver"_s},
+            {u"preferences-bittorrent"_s, u"arrow.up.arrow.down"_s},
+            {u"preferences-desktop"_s, u"macwindow"_s},
+            {u"preferences-webui"_s, u"globe"_s},
+            {u"queued"_s, u"ellipsis"_s},
+            {u"ratio"_s, u"chart.pie"_s},
+            {u"reannounce"_s, u"megaphone"_s},
+            {u"rss_read_article"_s, u"envelope.open"_s},
+            {u"rss_unread_article"_s, u"envelope.badge"_s},
+            {u"security-high"_s, u"lock.shield"_s},
+            {u"security-low"_s, u"lock.open"_s},
+            {u"set-location"_s, u"folder.badge.gearshape"_s},
+            {u"slow"_s, u"tortoise.fill"_s},
+            {u"slow_off"_s, u"tortoise"_s},
+            {u"speedometer"_s, u"speedometer"_s},
+            {u"stalledDL"_s, u"clock"_s},
+            {u"stalledUP"_s, u"arrow.up"_s},
+            {u"stopped"_s, u"pause"_s},
+            {u"system-log-out"_s, u"rectangle.portrait.and.arrow.right"_s},
+            {u"tags"_s, u"tag"_s},
+            {u"task-complete"_s, u"checkmark.circle"_s},
+            {u"task-reject"_s, u"xmark.circle"_s},
+            {u"torrent-creator"_s, u"doc.badge.plus"_s},
+            {u"torrent-magnet"_s, u"link"_s},
+            {u"torrent-start"_s, u"play"_s},
+            {u"torrent-start-forced"_s, u"forward"_s},
+            {u"torrent-stop"_s, u"pause"_s},
+            {u"tracker-error"_s, u"exclamationmark.octagon"_s},
+            {u"tracker-warning"_s, u"exclamationmark.triangle"_s},
+            {u"trackerless"_s, u"questionmark.circle"_s},
+            {u"trackers"_s, u"antenna.radiowaves.left.and.right"_s},
+            {u"upload"_s, u"arrow.up"_s},
+            {u"view-categories"_s, u"square.grid.2x2"_s},
+            {u"view-preview"_s, u"eye"_s},
+            {u"view-refresh"_s, u"arrow.clockwise"_s},
+            {u"view-statistics"_s, u"chart.bar"_s}
+        };
+
+        return symbols.value(iconId);
     }
+#endif
 
     Path resolveThemePath(const Path &themePath)
     {
@@ -102,7 +194,9 @@ UIThemeManager::UIThemeManager()
     applyColorScheme();
 #endif
 
-    connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &UIThemeManager::onColorSchemeChanged);
+    // Queued because the application palette is updated right after the signal is emitted
+    // and `themeChanged()` receivers use its colors
+    connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &UIThemeManager::onColorSchemeChanged, Qt::QueuedConnection);
 
     if (m_useCustomTheme)
     {
@@ -181,6 +275,19 @@ void UIThemeManager::setTrayIconStyle(const TrayIconStyle value)
     m_trayIconStyleSetting = value;
 }
 
+bool UIThemeManager::isDarkTheme() const
+{
+#ifdef Q_OS_MACOS
+    // The palette is still the old one when `QStyleHints::colorSchemeChanged` is emitted
+    if (!m_useCustomTheme)
+        return (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+#endif
+
+    const QPalette palette = qApp->palette();
+    const QColor &color = palette.color(QPalette::Active, QPalette::Base);
+    return (color.lightness() < 127);
+}
+
 void UIThemeManager::applyStyleSheet() const
 {
     qApp->setStyleSheet(QString::fromUtf8(m_themeSource->readStyleSheet()));
@@ -213,7 +320,16 @@ QIcon UIThemeManager::getIcon(const QString &iconId, [[maybe_unused]] const QStr
     }
 #endif
 
-    const QIcon icon {m_themeSource->getIconPath(iconId, colorMode).data()};
+    const QString iconPath = m_themeSource->getIconPath(iconId, colorMode).data();
+    QIcon icon;
+#ifdef Q_OS_MACOS
+    // Symbols replace the bundled icons only, users can still provide their own ones
+    if (const QString symbolName = sfSymbolName(iconId); !m_useCustomTheme && iconPath.startsWith(u":/") && !symbolName.isEmpty())
+        icon = QIcon::fromTheme(symbolName);
+    // The symbol may be unavailable on older macOS versions
+    if (icon.isNull())
+#endif
+        icon = QIcon(iconPath);
     icons[iconId] = icon;
     return icon;
 }
@@ -269,7 +385,8 @@ QPixmap UIThemeManager::getScaledPixmap(const QString &iconId, const int height)
 
     Q_ASSERT(height > 0);
 
-    const QString cacheKey = iconId + u'@' + QString::number(height);
+    // Symbols follow the text color
+    const QString cacheKey = iconId + u'@' + QString::number(height) + (isDarkTheme() ? u"@dark" : u"@light");
 
     QPixmap pixmap;
     if (!QPixmapCache::find(cacheKey, &pixmap))

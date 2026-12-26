@@ -52,6 +52,11 @@ public:
 public slots:
     void toggleFilter(bool checked);
 
+protected:
+    // Current row is never hidden, the list must not show other torrents by itself.
+    // It is hidden by the next update after the user selects another row.
+    void setRowVisible(int row, bool visible);
+
 private slots:
     virtual void showMenu() = 0;
     virtual void applyFilter(int row) = 0;
@@ -59,5 +64,7 @@ private slots:
     virtual void torrentAboutToBeDeleted(BitTorrent::Torrent *) = 0;
 
 private:
+    QModelIndex moveCursor(CursorAction cursorAction, Qt::KeyboardModifiers modifiers) override;
+
     TransferListWidget *m_transferList = nullptr;
 };

@@ -2667,8 +2667,8 @@ bool TorrentImpl::applySSLParameters()
     if (!m_sslParams.isValid())
         return false;
 
-    m_nativeHandle.set_ssl_certificate_buffer(m_sslParams.certificate.toPem().toStdString()
-        , m_sslParams.privateKey.toPem().toStdString(), m_sslParams.dhParams.toStdString());
+    m_nativeHandle.set_ssl_certificate_buffer(m_sslParams.certificate.toStdString()
+        , m_sslParams.privateKey.toStdString(), m_sslParams.dhParams.toStdString());
     return true;
 }
 

@@ -78,6 +78,9 @@ Q_IMPORT_PLUGIN(QICOPlugin)
 
 #ifndef DISABLE_GUI
 #include "gui/utils.h"
+#ifdef Q_OS_MACOS
+#include "gui/macutilities.h"
+#endif
 #else
 #ifndef Q_OS_WIN
 #include "base/logger.h"
@@ -178,6 +181,17 @@ namespace
 // Main
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_MACOS
+    // Bundled OpenSSL looks for the root certificates in the folder of the package manager it was built by.
+    // Use the ones of the system. Programs started by this application get this setting too.
+    if (!qEnvironmentVariableIsSet("SSL_CERT_FILE"))
+        qputenv("SSL_CERT_FILE", "/etc/ssl/cert.pem");
+#endif
+
+#if defined(Q_OS_MACOS) && !defined(DISABLE_GUI)
+    MacUtils::preloadIconSupport();
+#endif
+
 #ifdef DISABLE_GUI
     setvbuf(stdout, nullptr, _IONBF, 0);
 #endif
@@ -273,12 +287,6 @@ int main(int argc, char *argv[])
         }
 
 #ifdef Q_OS_MACOS
-        // Since Apple made difficult for users to set PATH, we set here for convenience.
-        // Users are supposed to install Homebrew Python for search function.
-        // For more info see issue #5571.
-        const QByteArray path = "/opt/homebrew/bin:/usr/local/bin:" + qgetenv("PATH");
-        qputenv("PATH", path.constData());
-
         // On OS X the standard is to not show icons in the menus
         app->setAttribute(Qt::AA_DontShowIconsInMenus);
 #else
